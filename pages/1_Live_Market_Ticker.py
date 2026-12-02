@@ -1,4 +1,4 @@
-"""Live Market Ticker & Signal Scanner (Swissquote / Robinhood Style)."""
+"""Live Market Ticker & Signal Scanner."""
 from __future__ import annotations
 
 from datetime import datetime
@@ -57,6 +57,13 @@ DEFAULT_WATCHLIST = [
     "VOO", "GLD", "NESN.SW", "NOVN.SW", "ROG.SW",
 ]
 
+RANGE_DAYS = {
+    "1M": 22,
+    "3M": 66,
+    "6M": 132,
+    "1Y": 252,
+}
+
 
 @st.cache_data(ttl=55, show_spinner=False)
 def fetch_ticker_data(tickers: list[str]) -> dict[str, pd.DataFrame]:
@@ -94,15 +101,15 @@ def compute_signal(df: pd.DataFrame) -> dict:
     vol_30d = float(close.pct_change().tail(30).std() * np.sqrt(252))
 
     if vol_30d > 0.45:
-        signal, css, reason = "DON'T TOUCH", "badge-hold", f"High volatility ({vol_30d:.0%}/yr) — too bumpy for calm investing."
+        signal, css, reason = "DON'T TOUCH", "badge-hold", f"Hohe Schwankung ({vol_30d:.0%}/Jahr) — aktuell zu unruhig für einen entspannten Einstieg."
     elif rsi > 72:
-        signal, css, reason = "SELL / TRIM", "badge-sell", f"Overheated momentum (RSI {rsi:.0f}) — consider taking partial profits."
+        signal, css, reason = "SELL / TRIM", "badge-sell", f"Stark überhitzt (RSI {rsi:.0f}) — Teilgewinne sichern kann sinnvoll sein."
     elif price < sma50 and price < sma200 and rsi < 45:
-        signal, css, reason = "SELL / TRIM", "badge-sell", f"Below 50 & 200-day trend (RSI {rsi:.0f}) — weak momentum."
+        signal, css, reason = "SELL / TRIM", "badge-sell", f"Unter 50- & 200-Tage-Linie (RSI {rsi:.0f}) — schwache Dynamik."
     elif price > sma50 and 35 <= rsi <= 68:
-        signal, css, reason = "BUY", "badge-buy", f"Healthy uptrend above 50-day avg (RSI {rsi:.0f}, vol {vol_30d:.0%})."
+        signal, css, reason = "BUY", "badge-buy", f"Sauberer Aufwärtstrend über 50-Tage-Linie (RSI {rsi:.0f}, Vola {vol_30d:.0%})."
     else:
-        signal, css, reason = "DON'T TOUCH", "badge-hold", f"Sideways / mixed trend (RSI {rsi:.0f}) — wait for a clearer setup."
+        signal, css, reason = "DON'T TOUCH", "badge-hold", f"Seitwärts / gemischtes Bild (RSI {rsi:.0f}) — lieber auf ein klareres Signal warten."
 
     return {
         "price": price,
@@ -117,8 +124,9 @@ def compute_signal(df: pd.DataFrame) -> dict:
     }
 
 
-def sparkline_chart(ticker: str, info: dict) -> go.Figure:
-    s = info["series"].tail(90)
+def price_chart(ticker: str, info: dict, horizon: str) -> go.Figure:
+    days = RANGE_DAYS.get(horizon, 66)
+    s = info["series"].tail(days)
     color = "#1B4332" if info["day_chg"] >= 0 else "#9B2226"
     fig = go.Figure()
     fig.add_trace(go.Scatter(
@@ -128,11 +136,11 @@ def sparkline_chart(ticker: str, info: dict) -> go.Figure:
         fillcolor="rgba(27,67,50,0.08)" if info["day_chg"] >= 0 else "rgba(155,34,38,0.08)",
     ))
     fig.add_trace(go.Scatter(
-        x=s.index, y=s.rolling(50).mean(), mode="lines", name="50-Day Avg",
+        x=s.index, y=s.rolling(50).mean(), mode="lines", name="50-Tage-Schnitt",
         line=dict(color="#8C6D1F", width=1.4, dash="dot"),
     ))
     fig.update_layout(
-        title=dict(text=f"{ticker} · 90-Day Price & Trend", font=dict(family="Newsreader, Georgia, serif", size=19)),
+        title=dict(text=f"{ticker} · {horizon}-Verlauf & Trend", font=dict(family="Newsreader, Georgia, serif", size=19)),
         height=340,
         paper_bgcolor="#FFFFFF",
         plot_bgcolor="#FFFFFF",
@@ -149,12 +157,12 @@ def main() -> None:
         st.page_link("app.py", label="Portfolio", icon=":material/account_balance:")
         st.page_link("pages/1_Live_Market_Ticker.py", label="Market Pulse", icon=":material/show_chart:")
         st.divider()
-        if st.button("Reset Watchlist", use_container_width=True):
+        if st.button("Watchlist zurücksetzen", use_container_width=True):
             st.session_state["watchlist"] = DEFAULT_WATCHLIST.copy()
             st.rerun()
 
     st.title("Market Pulse")
-    st.caption("Swissquote & Robinhood-inspired watchlist · Rule-based Buy / Sell / Don't Touch signals updated live.")
+    st.caption("Live-Watchlist · Regelbasierte Buy / Sell / Don't Touch-Signale auf Basis von Trend, RSI und Schwankung.")
 
     if "watchlist" not in st.session_state:
         st.session_state["watchlist"] = DEFAULT_WATCHLIST.copy()
@@ -162,16 +170,16 @@ def main() -> None:
     c1, c2, c3 = st.columns([2.2, 1.2, 1.0])
     with c1:
         new_ticker = st.text_input(
-            "Add ticker (e.g., UBSG.SW, META, SPY)",
-            placeholder="Type symbol and press Enter",
+            "Ticker hinzufügen (z. B. UBSG.SW, META, SPY)",
+            placeholder="Symbol eingeben und Enter drücken",
             label_visibility="collapsed",
         ).strip().upper()
         if new_ticker and new_ticker not in st.session_state["watchlist"]:
             st.session_state["watchlist"].insert(0, new_ticker)
     with c2:
-        signal_filter = st.selectbox("Filter signal", ["All Signals", "BUY", "SELL / TRIM", "DON'T TOUCH"], label_visibility="collapsed")
+        signal_filter = st.selectbox("Signal filtern", ["Alle Signale", "BUY", "SELL / TRIM", "DON'T TOUCH"], label_visibility="collapsed")
     with c3:
-        auto_refresh = st.toggle("Live Auto-Refresh (60s)", value=True)
+        auto_refresh = st.toggle("Auto-Refresh (60s)", value=True)
 
     run_interval = 60 if auto_refresh else None
 
@@ -180,15 +188,15 @@ def main() -> None:
         tickers = st.session_state["watchlist"]
         data = fetch_ticker_data(tickers)
         if not data:
-            st.warning("Could not load quotes right now. Try refreshing in a moment.")
+            st.warning("Aktuell konnten keine Kursdaten geladen werden. Bitte gleich noch einmal versuchen.")
             return
 
         results = {t: compute_signal(df) for t, df in data.items()}
-        st.caption(f"Last updated: **{datetime.now().strftime('%H:%M:%S')}** · Showing {len(results)} symbols (US & SIX Swiss Exchange)")
+        st.caption(f"Stand: **{datetime.now().strftime('%H:%M:%S')}** · {len(results)} Titel aktiv")
 
         shown = [
             (t, info) for t, info in results.items()
-            if signal_filter == "All Signals" or info["signal"] == signal_filter
+            if signal_filter == "Alle Signale" or info["signal"] == signal_filter
         ]
         cols = st.columns(3, gap="medium")
         for idx, (t, info) in enumerate(shown):
@@ -204,7 +212,7 @@ def main() -> None:
                         <span class="badge {info['css']}">{info['signal']}</span>
                       </div>
                       <div class="ticker-price">{curr}{info['price']:,.2f}</div>
-                      <div class="{chg_cls}">{arrow} {info['day_chg']:+.2%} today</div>
+                      <div class="{chg_cls}">{arrow} {info['day_chg']:+.2%} heute</div>
                       <div class="reason-txt">{info['reason']}</div>
                     </div>
                     """,
@@ -212,24 +220,32 @@ def main() -> None:
                 )
 
         st.divider()
-        st.subheader("Stock Inspector")
-        pick = st.selectbox("Select a stock to inspect its 90-day chart & indicators", list(results.keys()))
+        st.subheader("Einzeltitel prüfen")
+        ctrl1, ctrl2, ctrl3 = st.columns([1.8, 1.0, 1.2])
+        with ctrl1:
+            pick = st.selectbox("Titel auswählen", list(results.keys()))
+        with ctrl2:
+            horizon = st.selectbox("Zeitraum", list(RANGE_DAYS.keys()), index=1)
+        with ctrl3:
+            sample_budget = st.number_input("Test-Einsatz (in Titelwährung)", min_value=10.0, max_value=250_000.0, value=100.0, step=10.0)
+
         info = results[pick]
-        m1, m2, m3, m4 = st.columns(4)
         curr = "CHF " if pick.endswith(".SW") else "$"
+        approx_shares = sample_budget / info["price"] if info["price"] > 0 else 0.0
+
+        m1, m2, m3, m4 = st.columns(4)
         m1.metric("Signal", info["signal"])
-        m2.metric("Latest Price", f"{curr}{info['price']:,.2f}", f"{info['day_chg']:+.2%}")
-        m3.metric("14-Day RSI", f"{info['rsi']:.1f}", help="Below 30 = oversold, above 70 = overheated.")
-        m4.metric("30-Day Volatility", f"{info['vol_30d']:.1%}", help="Annualized price swing over the last 30 trading days.")
+        m2.metric("Aktueller Kurs", f"{curr}{info['price']:,.2f}", f"{info['day_chg']:+.2%}")
+        m3.metric("≈ Anteile für Einsatz", f"{approx_shares:.2f}", help="Rechnerische Anteile für deinen eingegebenen Test-Einsatz.")
+        m4.metric("30-Tage-Schwankung", f"{info['vol_30d']:.1%}", f"RSI {info['rsi']:.0f}", delta_color="off")
 
         with st.container(border=True):
-            st.plotly_chart(sparkline_chart(pick, info), use_container_width=True, config={"displayModeBar": False})
+            st.plotly_chart(price_chart(pick, info, horizon), use_container_width=True, config={"displayModeBar": False})
 
     render_live_board()
 
     st.caption(
-        "**Educational Notice:** Buy / Sell / Don't Touch badges are automated technical indicators (RSI, moving averages, volatility) "
-        "for educational exploration only and are not financial advice."
+        "**Hinweis:** Die Signale basieren rein auf historischen Kursmustern (Trend, RSI, Schwankung) zu Lernzwecken und sind keine Anlageberatung."
     )
 
 
