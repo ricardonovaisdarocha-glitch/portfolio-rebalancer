@@ -11,7 +11,7 @@ import streamlit as st
 import yfinance as yf
 
 st.set_page_config(
-    page_title="Market Pulse | Sentiment Gauge & Fundamentals",
+    page_title="Market Pulse | Heat Gauge & Fundamentals",
     page_icon="📈",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -33,7 +33,7 @@ st.markdown(
         margin-bottom: 12px;
         box-shadow: 0 2px 6px rgba(17, 17, 17, 0.03);
       }
-      .ticker-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+      .ticker-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
       .ticker-sym { font-weight: 600; font-size: 1.05rem; color: #111111; }
       .ticker-price { font-size: 1.35rem; font-weight: 600; color: #111111; margin: 2px 0; }
       .chg-up { color: #1B4332; font-weight: 600; font-size: 0.85rem; }
@@ -42,18 +42,12 @@ st.markdown(
 
       .badge {
         padding: 4px 10px; border-radius: 999px; font-size: 0.72rem;
-        font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
+        font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; white-space: nowrap;
       }
       .badge-buy { background: #E6F4EA; color: #1B4332; border: 1px solid #B7E4C7; }
       .badge-sell { background: #FCE8E6; color: #9B2226; border: 1px solid #F5C2C7; }
       .badge-hold { background: #FEF7E0; color: #8C6D1F; border: 1px solid #F6E09D; }
 
-      .fund-card {
-        background: #FFFFFF;
-        border: 1px solid #E5E2DC;
-        border-radius: 14px;
-        padding: 16px 20px;
-      }
       .fund-label { font-size: 0.74rem; color: #6E6A63; text-transform: uppercase; letter-spacing: 0.04em; }
       .fund-val { font-size: 1.05rem; font-weight: 600; color: #111111; margin-top: 3px; }
       section[data-testid="stSidebar"] { border-right: 1px solid #E5E2DC; }
@@ -141,16 +135,33 @@ def compute_signal(df: pd.DataFrame) -> dict:
     sma200 = float(close.rolling(200).mean().iloc[-1]) if len(close) >= 200 else sma50
     vol_30d = float(close.pct_change().tail(30).std() * np.sqrt(252))
 
-    heat_score = int(np.clip(round(0.55 * rsi + 0.45 * min(vol_30d * 140, 100)), 0, 100))
+    # Heat Score (0 = ruhig/grün, 100 = überhitzt/hohe Schwankung/rot)
+    heat_score = int(np.clip(round(0.55 * rsi + 0.45 * min(vol_30d * 130, 100)), 0, 100))
 
-    if vol_30d > 0.45 or heat_score >= 72:
-        signal, css, reason = "TRIM / HOT", "badge-sell", f"Hohe Drehzahl ({heat_score} RPM · Vola {vol_30d:.0%}/J, RSI {rsi:.0f}) — überhitzt oder unruhig."
-    elif price < sma50 and price < sma200 and rsi < 45:
-        signal, css, reason = "TRIM / WEAK", "badge-sell", f"Unter 50- & 200-Tage-Linie (RSI {rsi:.0f}, {heat_score} RPM) — schwacher Trend."
-    elif price > sma50 and 35 <= rsi <= 68 and heat_score <= 55:
-        signal, css, reason = "BUY", "badge-buy", f"Ruhiger Aufwärtstrend über 50-Tage-Schnitt ({heat_score} RPM · RSI {rsi:.0f})."
+    if vol_30d > 0.48 or heat_score >= 72:
+        signal, css, reason = (
+            "TRIM / HOT",
+            "badge-sell",
+            f"Hohe Hitze ({heat_score}/100 · Vola {vol_30d:.0%}/J, RSI {rsi:.0f}) — überhitzt oder sehr schwankend.",
+        )
+    elif price < sma50 and price < sma200 and rsi < 42:
+        signal, css, reason = (
+            "TRIM / WEAK",
+            "badge-sell",
+            f"Unter 50- & 200-Tage-Linie (RSI {rsi:.0f}, Hitze {heat_score}/100) — schwacher Trend.",
+        )
+    elif price >= sma50 * 0.985 and 32 <= rsi <= 68 and heat_score <= 58:
+        signal, css, reason = (
+            "BUY",
+            "badge-buy",
+            f"Solider Trend nahe/über 50-Tage-Schnitt (Hitze {heat_score}/100 · RSI {rsi:.0f}).",
+        )
     else:
-        signal, css, reason = "WATCH", "badge-hold", f"Mittlere Drehzahl ({heat_score} RPM · RSI {rsi:.0f}) — abwarten oder beobachten."
+        signal, css, reason = (
+            "WATCH",
+            "badge-hold",
+            f"Hitze {heat_score}/100 (RSI {rsi:.0f}) — noch kein klarer Aufwärtstrend, gut zum Beobachten.",
+        )
 
     return {
         "price": price,
@@ -172,11 +183,10 @@ def sentiment_gauge(score: int) -> go.Figure:
         go.Indicator(
             mode="gauge+number",
             value=score,
-            number={"suffix": " RPM", "font": {"size": 28, "color": "#111111"}},
-            title={"text": "Sentiment & Heat Gauge (0 = Grün · 100 = Rot)", "font": {"size": 14, "color": "#4A4741"}},
+            number={"suffix": " / 100", "font": {"size": 26, "color": "#111111"}},
             gauge={
                 "axis": {"range": [0, 100], "tickwidth": 1, "tickcolor": "#6E6A63"},
-                "bar": {"color": "#111111", "thickness": 0.25},
+                "bar": {"color": "#111111", "thickness": 0.24},
                 "bgcolor": "#FFFFFF",
                 "borderwidth": 1,
                 "bordercolor": "#E5E2DC",
@@ -188,15 +198,21 @@ def sentiment_gauge(score: int) -> go.Figure:
                 "threshold": {
                     "line": {"color": "#9B2226", "width": 3},
                     "thickness": 0.8,
-                    "value": 75,
+                    "value": 72,
                 },
             },
         )
     )
     fig.update_layout(
-        height=250,
+        title=dict(
+            text="Heat Gauge · 0 Grün (Ruhig) → 100 Rot (Heiß)",
+            x=0.5,
+            xanchor="center",
+            font=dict(size=13, color="#4A4741"),
+        ),
+        height=255,
         paper_bgcolor="#FFFFFF",
-        margin=dict(t=42, b=10, l=20, r=20),
+        margin=dict(t=46, b=10, l=28, r=28),
         font=dict(family="Inter, sans-serif"),
     )
     return fig
@@ -252,7 +268,7 @@ def main() -> None:
             st.rerun()
 
     st.title("Market Pulse")
-    st.caption("Live-Watchlist · Sentiment-Tacho (0 = grün/ruhig, 100 = rot/überhitzt), Kennzahlen & Kursverlauf.")
+    st.caption("Live-Watchlist · Heat-Score (0 = grün/ruhig, 100 = rot/überhitzt), Kennzahlen & Kursverlauf.")
 
     if "watchlist" not in st.session_state:
         st.session_state["watchlist"] = DEFAULT_WATCHLIST.copy()
@@ -300,7 +316,7 @@ def main() -> None:
                     <div class="ticker-card">
                       <div class="ticker-top">
                         <span class="ticker-sym">{t}</span>
-                        <span class="badge {info['css']}">{info['signal']} · {info['heat_score']} RPM</span>
+                        <span class="badge {info['css']}">{info['signal']} · {info['heat_score']}/100</span>
                       </div>
                       <div class="ticker-price">{curr}{info['price']:,.2f}</div>
                       <div class="{chg_cls}">{arrow} {info['day_chg']:+.2%} heute</div>
@@ -325,7 +341,7 @@ def main() -> None:
         approx_shares = sample_budget / info["price"] if info["price"] > 0 else 0.0
         fund = fetch_fundamentals(pick)
 
-        top_l, top_r = st.columns([1.15, 1.85], gap="large")
+        top_l, top_r = st.columns([1.2, 1.8], gap="large")
         with top_l:
             with st.container(border=True):
                 st.plotly_chart(sentiment_gauge(info["heat_score"]), use_container_width=True, config={"displayModeBar": False})
@@ -360,7 +376,7 @@ def main() -> None:
     render_live_board()
 
     st.caption(
-        "**Hinweis:** Der Sentiment-Tacho und die Signale basieren auf historischen Kurs- und Volatilitätsdaten zu Lernzwecken und sind keine Anlageberatung."
+        "**Hinweis:** Heat-Score und Signale basieren auf historischen Kurs- und Volatilitätsdaten zu Lernzwecken und sind keine Anlageberatung."
     )
 
 
