@@ -1,6 +1,7 @@
 """Conversational Portfolio Rebalancer (Streamlit). Run: streamlit run app.py"""
 from __future__ import annotations
 
+import copy
 import json
 from pathlib import Path
 
@@ -105,8 +106,39 @@ EXAMPLES = [
     ("Test an Impossible Goal", "Cut volatility with max 5% per position and 5% turnover",
      "Shows how the engine explains conflicting rules and suggests fixes."),
 ]
+
+# Approximate FX multipliers from USD for quick display conversion
+FX_FROM_USD = {"USD": 1.0, "CHF": 0.88, "EUR": 0.92}
+CURRENCY_PREFIX = {"USD": "$", "CHF": "CHF ", "EUR": "€"}
+
 OBSIDIAN, FOREST = "#1D1D1F", "#1B4332"
 DEFAULT_PORTFOLIO = Path(__file__).parent / "data" / "default_portfolio.json"
+
+
+def _build_preset_portfolio_json(base_raw: str, profile: str) -> str:
+    """Create interchangeable sample client books from the base universe."""
+    data = copy.deepcopy(json.loads(base_raw))
+    if profile == "Balanced Core":
+        return json.dumps(data)
+
+    scale = {}
+    if profile == "Conservative Income":
+        # Lower equity/tech weight, higher bond & gold allocation
+        scale = {
+            "NVDA": 0.4, "QQQ": 0.4, "AAPL": 0.6, "MSFT": 0.6,
+            "AGG": 1.8, "TLT": 1.6, "LQD": 1.6, "SHY": 1.8, "GLD": 1.5,
+        }
+    elif profile == "Growth Tilt":
+        # Higher equity & tech tilt, smaller bond allocation
+        scale = {
+            "NVDA": 1.7, "QQQ": 1.5, "AAPL": 1.3, "MSFT": 1.3, "AMZN": 1.3,
+            "AGG": 0.4, "TLT": 0.3, "SHY": 0.3,
+        }
+
+    for pos in data.get("positions", []):
+        factor = scale.get(pos["ticker"], 1.0)
+        pos["shares"] = max(1, int(round(pos["shares"] * factor)))
+    return json.dumps(data)
 
 
 @st.cache_data(ttl=3600, show_spinner="Loading live market prices...")
@@ -124,20 +156,41 @@ def _portfolio_from_json(raw: str) -> Portfolio:
     return Portfolio(pd.DataFrame(d["positions"]).set_index("ticker"), d.get("benchmark", "VT"))
 
 
-def _portfolio_json() -> str:
+def _base_portfolio_raw() -> str:
+    return DEFAULT_PORTFOLIO.read_text()
+
+
+def _portfolio_json(profile: str) -> str:
     if "custom_portfolio" in st.session_state:
         return st.session_state["custom_portfolio"]
-    return json.dumps(json.loads(DEFAULT_PORTFOLIO.read_text()))
+    return _build_preset_portfolio_json(_base_portfolio_raw(), profile)
 
 
-def sidebar() -> tuple[float, float, bool, "st.delta_generator.DeltaGenerator"]:
+def _money(usd_amount: float, currency: str, decimals: int = 0) -> str:
+    converted = usd_amount * FX_FROM_USD.get(currency, 1.0)
+    prefix = CURRENCY_PREFIX.get(currency, "$")
+    if decimals == 0:
+        return f"{prefix}{converted:,.0f}"
+    return f"{prefix}{converted:,.{decimals}f}"
+
+
+def sidebar() -> tuple[float, float, bool, str, str, "st.delta_generator.DeltaGenerator"]:
     with st.sidebar:
-        st.markdown("### Your Portfolio")
+        st.markdown("### Client & Preferences")
         value_slot = st.empty()
-        st.caption("20 diversified ETFs & stocks benchmarked against global equities (VT).")
-        st.divider()
+        currency = st.selectbox("Display currency", ["USD", "CHF", "EUR"], index=0, key="currency",
+                                help="Underlying market data is in USD; selects display units.")
 
-        st.markdown("### Preferences")
+        profile = st.selectbox(
+            "Sample client profile",
+            ["Balanced Core", "Conservative Income", "Growth Tilt"],
+            index=0,
+            key="client_profile",
+            disabled="custom_portfolio" in st.session_state,
+            help="Switch between sample client books, or upload a custom JSON portfolio below.",
+        )
+
+        st.divider()
         risk = st.slider(
             "Risk sensitivity (λ)", 0.1, 20.0, 1.0, 0.1, key="risk",
             help="Controls how aggressively the optimizer avoids price swings. 1.0 = balanced, 5.0+ = defensive.",
@@ -147,32 +200,47 @@ def sidebar() -> tuple[float, float, bool, "st.delta_generator.DeltaGenerator"]:
             help="10 bps = 0.10% fee on each buy or sell trade.",
         )
 
-        with st.expander("Advanced & Custom Data", expanded=False):
-            offline = st.checkbox(
-                "Offline demo mode (simulated prices)", key="offline",
-                help="Use synthetic market data if live quotes are unavailable.",
-            )
-            up = st.file_uploader("Upload your own portfolio (.json)", type="json")
-            if up is not None:
-                try:
-                    raw = up.getvalue().decode()
-                    _portfolio_from_json(raw)
-                    st.session_state["custom_portfolio"] = raw
-                except Exception as e:
-                    st.error(f"Invalid portfolio file: {e}")
+        st.divider()
+        st.markdown("### Use Any Portfolio (.JSON)")
+        up = st.file_uploader("Upload client portfolio JSON", type="json")
+        if up is not None:
+            try:
+                raw = up.getvalue().decode()
+                _portfolio_from_json(raw)
+                st.session_state["custom_portfolio"] = raw
+                st.session_state.pop("result", None)
+            except Exception as e:
+                st.error(f"Invalid portfolio file: {e}")
+
+        st.download_button(
+            "Download Sample JSON Template",
+            _base_portfolio_raw(),
+            file_name="sample_portfolio.json",
+            mime="application/json",
+            use_container_width=True,
+        )
+
+        offline = st.checkbox(
+            "Offline demo mode (simulated prices)", key="offline",
+            help="Use synthetic market data if live quotes are unavailable.",
+        )
 
         if st.button("Reset Everything", use_container_width=True):
             for k in ("custom_portfolio", "result", "memo", "parsed", "prompt"):
                 st.session_state.pop(k, None)
             st.rerun()
-    return risk, tc, offline, value_slot
+    return risk, tc, offline, currency, profile, value_slot
 
 
-def _fmt(v: float, kind: str) -> str:
-    return {"pct": f"{v:.2%}", "num": f"{v:.2f}", "usd": f"${v:,.0f}"}[kind]
+def _fmt(v: float, kind: str, currency: str) -> str:
+    if kind == "pct":
+        return f"{v:.2%}"
+    if kind == "num":
+        return f"{v:.2f}"
+    return _money(v, currency, decimals=0)
 
 
-def metrics_table(r: RebalanceResult) -> pd.DataFrame:
+def metrics_table(r: RebalanceResult, currency: str) -> pd.DataFrame:
     a, b = r.pre_metrics, r.post_metrics
     rows = [
         ("Annualized volatility", "Expected yearly price swing", a.annualized_volatility, b.annualized_volatility, "pct"),
@@ -189,14 +257,14 @@ def metrics_table(r: RebalanceResult) -> pd.DataFrame:
         out.append({
             "Metric": name,
             "What it means": desc,
-            "Before": _fmt(x, kind),
-            "After": _fmt(y, kind),
+            "Before": _fmt(x, kind, currency),
+            "After": _fmt(y, kind, currency),
             "Change": f"{arrow} {d:+.2%}" if kind == "pct" else f"{arrow} {d:+.2f}",
         })
     out.append({"Metric": "One-way turnover", "What it means": "Percentage of portfolio traded",
-                "Before": "—", "After": _fmt(r.one_way_turnover, "pct"), "Change": ""})
+                "Before": "—", "After": _fmt(r.one_way_turnover, "pct", currency), "Change": ""})
     out.append({"Metric": "Est. transaction cost", "What it means": "Estimated brokerage/spread fees",
-                "Before": "—", "After": _fmt(r.estimated_tc_usd, "usd"), "Change": ""})
+                "Before": "—", "After": _fmt(r.estimated_tc_usd, "usd", currency), "Change": ""})
     return pd.DataFrame(out)
 
 
@@ -225,13 +293,14 @@ def grouped_bar(title: str, pre: dict[str, float], post: dict[str, float] | None
     return fig
 
 
-def trades_df(r: RebalanceResult) -> pd.DataFrame:
+def trades_df(r: RebalanceResult, currency: str) -> pd.DataFrame:
+    fx = FX_FROM_USD.get(currency, 1.0)
     return pd.DataFrame([{
         "Ticker": t.ticker,
         "Action": "Buy" if t.action == "BUY" else "Sell",
         "Shares": t.shares,
-        "Price": t.price,
-        "Trade Value": t.notional_usd,
+        f"Price ({currency})": t.price * fx,
+        f"Trade Value ({currency})": t.notional_usd * fx,
         "Weight Before": t.weight_before,
         "Weight After": t.weight_after,
         "Change": t.weight_delta,
@@ -280,7 +349,7 @@ def show_infeasible(r: RebalanceResult) -> None:
             st.write("No single adjustment resolves the conflict; try loosening two rules at once.")
 
 
-def show_result(r: RebalanceResult, memo: str) -> None:
+def show_result(r: RebalanceResult, memo: str, currency: str) -> None:
     with st.container(border=True):
         st.caption("ADVISOR SUMMARY")
         st.write(memo)
@@ -294,7 +363,7 @@ def show_result(r: RebalanceResult, memo: str) -> None:
     k1.metric("Trades Needed", f"{len(r.trades)} orders", f"{r.one_way_turnover:.1%} turnover")
     k2.metric("Annual Volatility", f"{b.annualized_volatility:.2%}", f"{b.annualized_volatility - a.annualized_volatility:+.2%}", delta_color="inverse")
     k3.metric("Sharpe Ratio", f"{b.sharpe_ratio:.2f}", f"{b.sharpe_ratio - a.sharpe_ratio:+.2f}")
-    k4.metric("Est. Trading Fees", f"${r.estimated_tc_usd:,.0f}", f"${r.cash_residual_usd:,.0f} cash left")
+    k4.metric("Est. Trading Fees", _money(r.estimated_tc_usd, currency), f"{_money(r.cash_residual_usd, currency)} cash left")
 
     st.markdown("")
     tab_trades, tab_charts, tab_risk, tab_tech = st.tabs([
@@ -308,10 +377,11 @@ def show_result(r: RebalanceResult, memo: str) -> None:
         if not r.trades:
             st.info("Your portfolio already satisfies every rule—no trades are needed.")
         else:
-            df = trades_df(r)
+            df = trades_df(r, currency)
             show = df.copy()
-            show["Price"] = show["Price"].map("${:,.2f}".format)
-            show["Trade Value"] = show["Trade Value"].map("${:,.0f}".format)
+            prefix = CURRENCY_PREFIX.get(currency, "$")
+            show[f"Price ({currency})"] = show[f"Price ({currency})"].map(f"{prefix}{{:,.2f}}".format)
+            show[f"Trade Value ({currency})"] = show[f"Trade Value ({currency})"].map(f"{prefix}{{:,.0f}}".format)
             for col in ("Weight Before", "Weight After", "Change"):
                 show[col] = show[col].map("{:.2%}".format)
             st.dataframe(show, hide_index=True, use_container_width=True)
@@ -329,7 +399,7 @@ def show_result(r: RebalanceResult, memo: str) -> None:
                 st.plotly_chart(grouped_bar("Asset Classes (Before vs. After)", a.asset_class_exposures, b.asset_class_exposures), use_container_width=True)
 
     with tab_risk:
-        st.dataframe(metrics_table(r), hide_index=True, use_container_width=True)
+        st.dataframe(metrics_table(r, currency), hide_index=True, use_container_width=True)
         st.caption("All risk figures are model estimates from 2 years of historical daily returns, not future guarantees.")
 
     with tab_tech:
@@ -337,11 +407,14 @@ def show_result(r: RebalanceResult, memo: str) -> None:
         st.json(json.loads(st.session_state["parsed"].model_dump_json()))
 
 
-def show_baseline_overview(portfolio: Portfolio, md: MarketData, w0, total: float) -> None:
-    st.subheader("Your Current Portfolio (Before Any Changes)")
+def show_baseline_overview(portfolio: Portfolio, md: MarketData, w0, total: float, currency: str, profile: str) -> None:
+    source_label = "custom uploaded JSON" if "custom_portfolio" in st.session_state else f"sample profile: {profile}"
+    st.subheader(f"Current Portfolio ({source_label})")
+    st.caption(f"Total value equals latest market price × shares across {len(portfolio.tickers)} holdings. Sample JSON reference prices are approximate older estimates.")
+
     m = compute_metrics(w0, md, portfolio)
     k1, k2, k3, k4 = st.columns(4)
-    k1.metric("Total Value", f"${total:,.0f}")
+    k1.metric("Total Value", _money(total, currency))
     k2.metric("Annual Volatility", f"{m.annualized_volatility:.2%}")
     k3.metric("Sharpe Ratio", f"{m.sharpe_ratio:.2f}")
     k4.metric("Top-5 Holdings Share", f"{m.top_5_concentration:.1%}")
@@ -356,10 +429,12 @@ def show_baseline_overview(portfolio: Portfolio, md: MarketData, w0, total: floa
             st.plotly_chart(grouped_bar("Stocks vs. Bonds vs. Alternatives", m.asset_class_exposures), use_container_width=True)
 
     with st.expander(f"See All {len(portfolio.tickers)} Current Holdings", expanded=False):
+        fx = FX_FROM_USD.get(currency, 1.0)
+        prefix = CURRENCY_PREFIX.get(currency, "$")
         pos = portfolio.positions.loc[md.tickers].copy()
-        prices = md.prices.loc[md.tickers]
-        pos["Price"] = prices.map("${:,.2f}".format)
-        pos["Value"] = (pos["shares"] * prices).map("${:,.0f}".format)
+        prices = md.prices.loc[md.tickers] * fx
+        pos["Price"] = prices.map(f"{prefix}{{:,.2f}}".format)
+        pos["Value"] = (pos["shares"] * prices).map(f"{prefix}{{:,.0f}}".format)
         pos["Share"] = [f"{w:.2%}" for w in w0]
         st.dataframe(
             pos.reset_index()[["ticker", "name", "asset_class", "sector", "shares", "Price", "Value", "Share"]],
@@ -400,29 +475,28 @@ def main() -> None:
     st.title("Portfolio Rebalancer")
     st.caption("Describe how you want to adjust your portfolio in plain English. An optimizer calculates the exact trades; AI explains the result.")
 
-    # 3-step visual guide for first-time visitors
     s1, s2, s3 = st.columns(3, gap="medium")
     with s1:
-        st.markdown('<div class="step-card"><div class="step-num">Step 1</div><div class="step-title">Pick or type a goal</div><div class="step-desc">Click a one-click scenario below or write your own rule in plain English.</div></div>', unsafe_allow_html=True)
+        st.markdown('<div class="step-card"><div class="step-num">Step 1</div><div class="step-title">Pick a client or goal</div><div class="step-desc">Switch client books in the sidebar or upload any JSON portfolio, then choose a goal.</div></div>', unsafe_allow_html=True)
     with s2:
         st.markdown('<div class="step-card"><div class="step-num">Step 2</div><div class="step-title">Optimizer solves the math</div><div class="step-desc">Convex optimization finds exact whole-share trades respecting every limit.</div></div>', unsafe_allow_html=True)
     with s3:
         st.markdown('<div class="step-card"><div class="step-num">Step 3</div><div class="step-title">Review trades & risk</div><div class="step-desc">Compare before-and-after risk, sector shifts, and a plain-English rationale.</div></div>', unsafe_allow_html=True)
 
     st.markdown("")
-    pj = _portfolio_json()
+    risk, tc, offline, currency, profile, value_slot = sidebar()
+    pj = _portfolio_json(profile)
     portfolio = _portfolio_from_json(pj)
-    risk, tc, offline, value_slot = sidebar()
     try:
         md = _synthetic(pj) if offline else _live(pj)
     except Exception as e:
         st.error(f"Could not load live market data: {e}")
-        st.info("Open **Advanced & Custom Data** in the sidebar and tick **Offline demo mode**.")
+        st.info("Tick **Offline demo mode** in the sidebar to run with simulated market data.")
         return
     if md.source == "synthetic":
         st.warning("**Demo Mode Active:** Using simulated prices rather than live market quotes.")
     w0, total = current_weights(portfolio, md)
-    value_slot.metric("Total Portfolio Value", f"${total:,.0f}")
+    value_slot.metric("Total Portfolio Value", _money(total, currency))
 
     auto_run_prompt: str | None = None
     with st.container(border=True):
@@ -460,10 +534,10 @@ def main() -> None:
 
     if "result" in st.session_state:
         st.markdown("")
-        show_result(st.session_state["result"], st.session_state["memo"])
+        show_result(st.session_state["result"], st.session_state["memo"], currency)
     else:
         st.markdown("")
-        show_baseline_overview(portfolio, md, w0, total)
+        show_baseline_overview(portfolio, md, w0, total, currency, profile)
 
 
 main()
