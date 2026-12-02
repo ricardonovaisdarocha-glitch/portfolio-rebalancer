@@ -189,7 +189,6 @@ def _portfolio_from_json(raw: str) -> Portfolio:
     df = pd.DataFrame(d["positions"])
     if df.empty or "ticker" not in df.columns or "shares" not in df.columns:
         raise ValueError("Portfolio JSON must include 'positions' with 'ticker' and 'shares'.")
-    # Edge-case guard: clamp negative shares to 0
     df["shares"] = pd.to_numeric(df["shares"], errors="coerce").fillna(0).clip(lower=0)
     if float(df["shares"].sum()) <= 0:
         raise ValueError("Portfolio must have at least one holding with a positive share count.")
@@ -234,6 +233,10 @@ def _latest_price_date(md: MarketData) -> str:
 # ── Sidebar Controls ─────────────────────────────────────────────────────────
 def sidebar(quant_mode: bool) -> tuple[float, float, bool, str, float, float, "st.delta_generator.DeltaGenerator"]:
     with st.sidebar:
+        st.page_link("app.py", label="Portfolio", icon="❖")
+        st.page_link("pages/1_Live_Market_Ticker.py", label="Market Pulse", icon="📈")
+        st.divider()
+
         st.markdown("### 1. Portfolio & Budget")
         value_slot = st.empty()
         currency = st.selectbox(
@@ -619,7 +622,6 @@ def main() -> None:
     fractional = display_total < 10_000.0
     value_slot.metric("Portfolio Value", _money(display_total, currency))
 
-    # Hero + Under-60-Word 3-Step Intro
     price_date = "Simulated demo data" if md.source == "synthetic" else f"Live prices as of {_latest_price_date(md)}"
     st.markdown(
         f"""
@@ -639,7 +641,6 @@ def main() -> None:
     with t2:
         st.toggle("Large Text", key="large_text_toggle", help="Increase text size for effortless readability.")
 
-    # Goal Input & One-Click Presets
     auto_run_prompt: str | None = None
     with st.container(border=True):
         st.markdown("### Choose or Describe Your Goal")
@@ -683,7 +684,6 @@ def main() -> None:
     elif run_clicked:
         _execute_rebalance(portfolio, md, prompt, manual, manual_json, risk, tc)
 
-    # Results or Baseline Overview
     if "result" in st.session_state:
         st.markdown("")
         show_result(st.session_state["result"], md, st.session_state["memo"], currency, display_total, scale, fractional, target_yoy, quant_mode)
@@ -708,7 +708,6 @@ def main() -> None:
 
     show_holdings_editor(portfolio, md, w0, display_total, currency, fractional, pj)
 
-    # SEO-Rich FAQ & Onboarding Expander
     with st.expander("How it works & FAQ (Portfolio Rebalancing Calculator)", expanded=False):
         st.markdown(
             """
@@ -723,7 +722,6 @@ def main() -> None:
             """
         )
 
-    # Non-Financial-Advice Disclaimer
     st.markdown(
         """
         <div class="disclaimer-box">
