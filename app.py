@@ -61,7 +61,8 @@ MIN_TOTAL = 10.0
 DUST_WEIGHT = 1e-3
 REQUIRED_COLUMNS = ["ticker", "name", "asset_class", "sector", "shares"]
 OBSIDIAN, FOREST, MUTED = "#1D1D1F", "#1B4332", "#8C8577"
-DEFAULT_PORTFOLIO = Path(__file__).parent / "data" / "default_portfolio.json"
+BASE_DIR = Path(__file__).parent
+DEFAULT_PORTFOLIO = BASE_DIR / "data" / "default_portfolio.json"
 
 
 @dataclass(frozen=True)
@@ -431,12 +432,18 @@ def allocation_figure(tickers: list[str], w_before: np.ndarray, w_after: np.ndar
 
 
 # ── Sidebar & Holdings Editor ────────────────────────────────────────────────
+def _render_nav() -> None:
+    st.page_link("app.py", label="Portfolio", icon=":material/account_balance:")
+    if (BASE_DIR / "pages" / "1_Live_Market_Ticker.py").exists():
+        st.page_link("pages/1_Live_Market_Ticker.py", label="Market Pulse", icon=":material/show_chart:")
+    if (BASE_DIR / "pages" / "2_Market_News.py").exists():
+        st.page_link("pages/2_Market_News.py", label="Market News", icon=":material/newspaper:")
+    st.divider()
+
+
 def sidebar() -> tuple[Settings, "st.delta_generator.DeltaGenerator"]:
     with st.sidebar:
-        st.page_link("app.py", label="Portfolio", icon=":material/account_balance:")
-        st.page_link("pages/1_Live_Market_Ticker.py", label="Market Pulse", icon=":material/show_chart:")
-        st.page_link("pages/2_Market_News.py", label="Market News", icon=":material/newspaper:")
-        st.divider()
+        _render_nav()
 
         st.markdown("### Settings")
         value_slot = st.empty()
