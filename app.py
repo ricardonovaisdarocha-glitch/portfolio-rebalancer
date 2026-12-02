@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 
 import pandas as pd
@@ -44,14 +45,13 @@ BUDGET_PRESETS = {
     "Retirement ($250,000)": 250_000.0,
 }
 
-OBSIDIAN, FOREST, CHAMPAGNE = "#1D1D1F", "#1B4332", "#C8A96E"
+OBSIDIAN, FOREST = "#1D1D1F", "#1B4332"
 DEFAULT_PORTFOLIO = Path(__file__).parent / "data" / "default_portfolio.json"
 
 
 def _inject_css(large_text: bool) -> None:
     base_size = "18px" if large_text else "15px"
     metric_val = "1.75rem" if large_text else "1.45rem"
-    desc_size = "0.96rem" if large_text else "0.85rem"
     st.markdown(f"""
     <style>
       @import url('https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500&family=Inter:wght@400;500;600&display=swap');
@@ -66,10 +66,8 @@ def _inject_css(large_text: bool) -> None:
         letter-spacing: -0.02em;
         color: #111111;
       }}
-      /* Generous top padding so nothing ever clips under Streamlit's top bar */
       .block-container {{ padding-top: 3.6rem; padding-bottom: 3rem; max-width: 1180px; }}
 
-      /* Editorial luxury hero banner */
       .hero-banner {{
         background: linear-gradient(135deg, #132A1E 0%, #1B4332 60%, #24523E 100%);
         color: #FAF9F6;
@@ -128,24 +126,6 @@ def _inject_css(large_text: bool) -> None:
         font-weight: 500;
         color: #111111;
       }}
-
-      .step-card {{
-        background: #FFFFFF;
-        border: 1px solid #E5E2DC;
-        border-radius: 14px;
-        padding: 16px 20px;
-        height: 100%;
-      }}
-      .step-num {{
-        font-size: 0.72rem;
-        font-weight: 600;
-        letter-spacing: 0.1em;
-        text-transform: uppercase;
-        color: #9A7B3E;
-        margin-bottom: 4px;
-      }}
-      .step-title {{ font-weight: 600; font-size: 1rem; color: #111111; margin-bottom: 4px; }}
-      .step-desc {{ font-size: {desc_size}; color: #5C5852; line-height: 1.45; }}
 
       .stButton > button {{
         border-radius: 10px;
@@ -208,9 +188,19 @@ def _portfolio_json() -> str:
 def _money(usd_amount: float, currency: str, force_cents: bool = False) -> str:
     converted = usd_amount * FX_FROM_USD.get(currency, 1.0)
     prefix = CURRENCY_PREFIX.get(currency, "$")
-    if force_cents or abs(converted) < 1_000:
-        return f"{prefix}{converted:,.2f}"
-    return f"{prefix}{converted:,.0f}"
+    sign = "-" if converted < 0 else ""
+    val = abs(converted)
+    if force_cents or val < 1_000:
+        return f"{sign}{prefix}{val:,.2f}"
+    return f"{sign}{prefix}{val:,.0f}"
+
+
+def _prob_above(target_return: float, exp_return: float, vol: float) -> float:
+    """Normal-distribution estimate of P(1-year return > target_return)."""
+    if vol <= 1e-9:
+        return 1.0 if exp_return > target_return else 0.0
+    z = (target_return - exp_return) / (vol * math.sqrt(2.0))
+    return 0.5 * (1.0 - math.erf(z))
 
 
 def _latest_price_date(md: MarketData) -> str:
@@ -222,7 +212,7 @@ def _latest_price_date(md: MarketData) -> str:
     return "latest close"
 
 
-def sidebar(quant_mode: bool) -> tuple[float, float, bool, str, float, "st.delta_generator.DeltaGenerator"]:
+def sidebar(quant_mode: bool) -> tuple[float, float, bool, str, float, float, "st.delta_generator.DeltaGenerator"]:
     with st.sidebar:
         st.markdown("### 1. Your Starting Budget")
         value_slot = st.empty()
@@ -231,7 +221,7 @@ def sidebar(quant_mode: bool) -> tuple[float, float, bool, str, float, "st.delta
         preset = st.selectbox(
             "Quick preset",
             list(BUDGET_PRESETS.keys()),
-            index=1,  # Default: Teen / Starter ($100)
+            index=1,
             disabled="custom_portfolio" in st.session_state,
         )
         budget_usd = st.number_input(
@@ -245,7 +235,12 @@ def sidebar(quant_mode: bool) -> tuple[float, float, bool, str, float, "st.delta
         )
 
         st.divider()
-        st.markdown("### 2. Risk & Fees")
+        st.markdown("### 2. Your Yearly Goal")
+        target_yoy = st.slider(
+            "Target yearly growth (%)", 2.0, 25.0, 15.0, 1.0,
+            help="Used to calculate your realistic 1-year probability of hitting this return.",
+        ) / 100.0
+
         risk_label = "Risk aversion (λ)" if quant_mode else "Calmness dial (higher = steadier)"
         risk = st.slider(
             risk_label, 0.1, 20.0, 1.0, 0.1, key="risk",
@@ -279,7 +274,7 @@ def sidebar(quant_mode: bool) -> tuple[float, float, bool, str, float, "st.delta
                 st.session_state.pop(k, None)
             st.rerun()
 
-    return risk, tc, offline, currency, float(budget_usd), value_slot
+    return risk, tc, offline, currency, float(budget_usd), target_yoy, value_slot
 
 
 def _fmt(v: float, kind: str, currency: str) -> str:
@@ -322,6 +317,7 @@ def metrics_table(r: RebalanceResult, currency: str, scale: float, quant_mode: b
 
 
 def grouped_bar(title: str, pre: dict[str, float], post: dict[str, float] | None = None) -> go.Figure:
+    """Clean, overlap-free bar chart with legend at top-right and angled labels."""
     keys = sorted(set(pre) | set(post or {}))
     bars = [go.Bar(name="Before" if post else "Current", x=keys, y=[pre.get(k, 0) for k in keys],
                    marker_color=OBSIDIAN, marker_line_width=0)]
@@ -330,26 +326,32 @@ def grouped_bar(title: str, pre: dict[str, float], post: dict[str, float] | None
                            marker_color=FOREST, marker_line_width=0))
     fig = go.Figure(bars)
     fig.update_layout(
-        title=dict(text=title, font=dict(family="Newsreader, Georgia, serif", size=18, color="#111111")),
+        title=dict(text=title, x=0.0, y=0.96, font=dict(family="Newsreader, Georgia, serif", size=18, color="#111111")),
         barmode="group",
         bargap=0.28,
         yaxis_tickformat=".0%",
-        height=330,
+        height=390,
         paper_bgcolor="#FFFFFF",
         plot_bgcolor="#FFFFFF",
         font=dict(family="Inter, sans-serif", color="#4A4741", size=12),
-        xaxis=dict(showgrid=False, linecolor="#E5E2DC"),
+        xaxis=dict(showgrid=False, linecolor="#E5E2DC", tickangle=-35, automargin=True),
         yaxis=dict(gridcolor="#F0EDE6", zerolinecolor="#E5E2DC"),
-        margin=dict(t=46, b=16, l=16, r=16),
-        legend=dict(orientation="h", y=-0.22, x=0),
+        margin=dict(t=76, b=95, l=20, r=16),
+        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1.0),
     )
     return fig
 
 
-def trades_df(r: RebalanceResult, currency: str, scale: float, fractional: bool) -> pd.DataFrame:
+def trades_df(r: RebalanceResult, md: MarketData, currency: str, scale: float, fractional: bool) -> pd.DataFrame:
     fx = FX_FROM_USD.get(currency, 1.0)
+    mu_map = md.mu.to_dict() if hasattr(md, "mu") else {}
     rows = []
     for t in r.trades:
+        hist_ret = mu_map.get(t.ticker, None)
+        if t.action == "BUY":
+            reason = "Adds return-to-risk balance & diversification"
+        else:
+            reason = "Trims concentration to stay within your limits"
         row = {
             "Ticker": t.ticker,
             "Action": "Buy" if t.action == "BUY" else "Sell",
@@ -360,9 +362,10 @@ def trades_df(r: RebalanceResult, currency: str, scale: float, fractional: bool)
             row["Shares"] = t.shares
             row[f"Price ({currency})"] = t.price * fx
             row[f"Trade Value ({currency})"] = t.notional_usd * scale * fx
+        row["2-Yr Ann. Return"] = f"{hist_ret:.1%}" if hist_ret is not None else "—"
         row["Weight Before"] = t.weight_before
         row["Weight After"] = t.weight_after
-        row["Change"] = t.weight_delta
+        row["Why this move?"] = reason
         rows.append(row)
     return pd.DataFrame(rows)
 
@@ -409,43 +412,81 @@ def show_infeasible(r: RebalanceResult) -> None:
             st.write("Try loosening two rules slightly at the same time.")
 
 
-def show_result(r: RebalanceResult, memo: str, currency: str, display_total: float, scale: float, fractional: bool, quant_mode: bool) -> None:
-    with st.container(border=True):
-        st.caption("YOUR DECISION SUMMARY")
-        st.write(memo)
-
+def show_result(
+    r: RebalanceResult,
+    md: MarketData,
+    memo: str,
+    currency: str,
+    display_total: float,
+    scale: float,
+    fractional: bool,
+    target_yoy: float,
+    quant_mode: bool,
+) -> None:
     if r.status == "INFEASIBLE":
+        with st.container(border=True):
+            st.caption("YOUR DECISION SUMMARY")
+            st.write(memo)
         show_infeasible(r)
         return
 
     a, b = r.pre_metrics, r.post_metrics
+    # Estimate expected annual return from post-trade Sharpe & volatility (rf ~ 4%)
+    exp_ret_after = b.sharpe_ratio * b.annualized_volatility + 0.04
+    prob_pos = _prob_above(0.0, exp_ret_after, b.annualized_volatility)
+    prob_target = _prob_above(target_yoy, exp_ret_after, b.annualized_volatility)
+
     swing_before = display_total * a.annualized_volatility
     swing_after = display_total * b.annualized_volatility
     swing_diff = swing_after - swing_before
 
+    with st.container(border=True):
+        st.caption("YOUR DECISION SUMMARY & GOAL REALITY CHECK")
+        if quant_mode or abs(scale - 1.0) < 0.01:
+            st.write(memo)
+        else:
+            st.write(
+                f"To match your goal on a **{_money(display_total, currency)}** portfolio, the optimizer recommends "
+                f"**{len(r.trades)} long-only moves** (no shorting, so you can never lose more than you invest). "
+                f"Your typical yearly price swing moves from **±{_money(swing_before, currency)}** to **±{_money(swing_after, currency)}**."
+            )
+        st.info(
+            f"**1-Year Outlook (Model Estimate):** Expected annual growth is **~{exp_ret_after:.1%}** · "
+            f"Estimated chance of finishing the year in profit (>0%): **{prob_pos:.0%}** · "
+            f"Estimated chance of hitting your **{target_yoy:.0%} YoY** target in a single year: **{prob_target:.0%}**. "
+            f"*(Based on 2 years of historical data; never a guarantee.)*"
+        )
+
     k1, k2, k3, k4 = st.columns(4)
-    k1.metric("Moves Needed", f"{len(r.trades)} trades", f"{r.one_way_turnover:.1%} of portfolio")
+    k1.metric("Moves Needed", f"{len(r.trades)} trades", f"{r.one_way_turnover:.1%} of portfolio", delta_color="off")
     if quant_mode:
         k2.metric("Annual Volatility", f"{b.annualized_volatility:.2%}", f"{b.annualized_volatility - a.annualized_volatility:+.2%}", delta_color="inverse")
         k3.metric("Sharpe Ratio", f"{b.sharpe_ratio:.2f}", f"{b.sharpe_ratio - a.sharpe_ratio:+.2f}")
     else:
-        k2.metric("Typical Yearly Swing", f"±{_money(swing_after, currency)}", f"{_money(swing_diff, currency)}/yr", delta_color="inverse")
-        k3.metric("Top-5 Holdings Share", f"{b.top_5_concentration:.1%}", f"{b.top_5_concentration - a.top_5_concentration:+.1%}", delta_color="inverse")
+        # Leading '-' ensures Streamlit shows a green down-arrow when risk drops
+        k2.metric(
+            "Typical Yearly Swing",
+            f"±{_money(swing_after, currency)}",
+            f"{_money(swing_diff, currency)}/yr",
+            delta_color="inverse",
+            help="Lower swing (green down arrow) means a calmer, less bumpy portfolio—NOT a loss of money.",
+        )
+        k3.metric("Chance of Profit (1 Yr)", f"{prob_pos:.0%}", f"{prob_target:.0%} chance of +{target_yoy:.0%}", delta_color="off")
     k4.metric("Est. Trading Fees", _money(r.estimated_tc_usd * scale, currency, force_cents=True))
 
     st.markdown("")
-    tab_names = [f"1. Action Plan ({len(r.trades)} moves)", "2. Before vs. After Charts", "3. Risk Breakdown"]
+    tab_names = [f"1. Action Plan & Evidence ({len(r.trades)} moves)", "2. Before vs. After Charts", "3. Risk Breakdown"]
     if quant_mode:
         tab_names.append("4. Technical Schema")
     tabs = st.tabs(tab_names)
 
     with tabs[0]:
         if fractional:
-            st.caption(f"Fractional-dollar mode active for {_money(display_total, currency)} budget (ideal for beginner brokers like Yuh, Neon, or Robinhood).")
+            st.caption(f"Fractional-dollar mode active for {_money(display_total, currency)} budget. Long-only (no shorting).")
         if not r.trades:
             st.info("Your portfolio already satisfies every rule—no moves are needed.")
         else:
-            df = trades_df(r, currency, scale, fractional)
+            df = trades_df(r, md, currency, scale, fractional)
             show = df.copy()
             prefix = CURRENCY_PREFIX.get(currency, "$")
             if fractional:
@@ -453,8 +494,8 @@ def show_result(r: RebalanceResult, memo: str, currency: str, display_total: flo
             else:
                 show[f"Price ({currency})"] = show[f"Price ({currency})"].map(f"{prefix}{{:,.2f}}".format)
                 show[f"Trade Value ({currency})"] = show[f"Trade Value ({currency})"].map(f"{prefix}{{:,.0f}}".format)
-            for col in ("Weight Before", "Weight After", "Change"):
-                show[col] = show[col].map("{:.2%}".format)
+            for col in ("Weight Before", "Weight After"):
+                show[col] = show[col].map("{:.1%}".format)
             st.dataframe(show, hide_index=True, use_container_width=True)
             st.download_button("Download Action Plan (CSV)", df.to_csv(index=False), "trade_list.csv", "text/csv")
 
@@ -462,10 +503,18 @@ def show_result(r: RebalanceResult, memo: str, currency: str, display_total: flo
         c1, c2 = st.columns(2, gap="large")
         with c1:
             with st.container(border=True):
-                st.plotly_chart(grouped_bar("Sector Mix (Before vs. After)", a.sector_exposures, b.sector_exposures), use_container_width=True)
+                st.plotly_chart(
+                    grouped_bar("Sector Mix (Before vs. After)", a.sector_exposures, b.sector_exposures),
+                    use_container_width=True,
+                    config={"displayModeBar": False},
+                )
         with c2:
             with st.container(border=True):
-                st.plotly_chart(grouped_bar("Stocks vs. Bonds (Before vs. After)", a.asset_class_exposures, b.asset_class_exposures), use_container_width=True)
+                st.plotly_chart(
+                    grouped_bar("Stocks vs. Bonds (Before vs. After)", a.asset_class_exposures, b.asset_class_exposures),
+                    use_container_width=True,
+                    config={"displayModeBar": False},
+                )
 
     with tabs[2]:
         st.dataframe(metrics_table(r, currency, scale, quant_mode), hide_index=True, use_container_width=True)
@@ -477,9 +526,21 @@ def show_result(r: RebalanceResult, memo: str, currency: str, display_total: flo
             st.json(json.loads(st.session_state["parsed"].model_dump_json()))
 
 
-def show_baseline_overview(portfolio: Portfolio, md: MarketData, w0, display_total: float, currency: str, fractional: bool, quant_mode: bool) -> None:
+def show_baseline_overview(
+    portfolio: Portfolio,
+    md: MarketData,
+    w0,
+    display_total: float,
+    currency: str,
+    fractional: bool,
+    target_yoy: float,
+    quant_mode: bool,
+) -> None:
     st.subheader(f"Your Starting Portfolio ({_money(display_total, currency)})")
     m = compute_metrics(w0, md, portfolio)
+    exp_ret = m.sharpe_ratio * m.annualized_volatility + 0.04
+    prob_pos = _prob_above(0.0, exp_ret, m.annualized_volatility)
+    prob_target = _prob_above(target_yoy, exp_ret, m.annualized_volatility)
     yearly_swing = display_total * m.annualized_volatility
 
     k1, k2, k3, k4 = st.columns(4)
@@ -490,17 +551,25 @@ def show_baseline_overview(portfolio: Portfolio, md: MarketData, w0, display_tot
         k4.metric("95% 1-Day CVaR", f"{m.cvar_95:.2%}")
     else:
         k2.metric("Typical Yearly Swing", f"±{_money(yearly_swing, currency)}", f"{m.annualized_volatility:.1%} volatility", delta_color="off")
-        k3.metric("Top-5 Holdings Share", f"{m.top_5_concentration:.1%}")
+        k3.metric("Chance of Profit (1 Yr)", f"{prob_pos:.0%}", f"{prob_target:.0%} chance of +{target_yoy:.0%}", delta_color="off")
         k4.metric("Diversification", f"{len(portfolio.tickers)} holdings")
 
     st.markdown("")
     c1, c2 = st.columns(2, gap="large")
     with c1:
         with st.container(border=True):
-            st.plotly_chart(grouped_bar("Where Your Money Goes (Sectors)", m.sector_exposures), use_container_width=True)
+            st.plotly_chart(
+                grouped_bar("Where Your Money Goes (Sectors)", m.sector_exposures),
+                use_container_width=True,
+                config={"displayModeBar": False},
+            )
     with c2:
         with st.container(border=True):
-            st.plotly_chart(grouped_bar("Stocks vs. Bonds vs. Alternatives", m.asset_class_exposures), use_container_width=True)
+            st.plotly_chart(
+                grouped_bar("Stocks vs. Bonds vs. Alternatives", m.asset_class_exposures),
+                use_container_width=True,
+                config={"displayModeBar": False},
+            )
 
     with st.expander(f"See Exact Breakdown ({len(portfolio.tickers)} holdings)", expanded=False):
         pos = portfolio.positions.loc[md.tickers].copy()
@@ -542,12 +611,11 @@ def _execute_rebalance(portfolio: Portfolio, md: MarketData, prompt: str, manual
 
 
 def main() -> None:
-    # Read toggles cleanly below the hero banner (never clipped by Streamlit's top bar)
     quant_mode = st.session_state.get("quant_mode_toggle", False)
     large_text = st.session_state.get("large_text_toggle", False)
     _inject_css(large_text)
 
-    risk, tc, offline, currency, budget_usd, value_slot = sidebar(quant_mode)
+    risk, tc, offline, currency, budget_usd, target_yoy, value_slot = sidebar(quant_mode)
     pj = _portfolio_json()
     portfolio = _portfolio_from_json(pj)
     try:
@@ -558,7 +626,6 @@ def main() -> None:
         return
 
     w0, raw_total = current_weights(portfolio, md)
-    # Use custom JSON's exact total if uploaded; otherwise scale cleanly to the user's chosen budget ($10+)
     display_total = raw_total if "custom_portfolio" in st.session_state else budget_usd
     scale = display_total / raw_total if raw_total > 0 else 1.0
     fractional = display_total < 10_000.0
@@ -570,12 +637,11 @@ def main() -> None:
     <div class="hero-banner">
       <div class="hero-kicker">Calm, Math-Backed Investing · Starting From $10</div>
       <div class="hero-title">Portfolio Rebalancer</div>
-      <p class="hero-sub">Tell us how you want to balance your money in plain English. A mathematical solver calculates the exact plan—and explains every trade without Wall Street jargon.</p>
-      <div class="hero-meta">❖ {price_date}   ·   Deterministic convex solver   ·   Zero hidden fees or hype</div>
+      <p class="hero-sub">Tell us how you want to balance your money in plain English. A mathematical solver calculates the exact long-only plan—and shows your real odds without Wall Street jargon.</p>
+      <div class="hero-meta">❖ {price_date}   ·   Deterministic convex solver   ·   Long-only (no risky shorting)</div>
     </div>
     """, unsafe_allow_html=True)
 
-    # Clean, unclipped view controls
     t1, t2, _ = st.columns([1.2, 1.2, 4])
     with t1:
         st.toggle("Quant Mode", key="quant_mode_toggle", help="Show institutional risk metrics & JSON schema.")
@@ -622,10 +688,10 @@ def main() -> None:
 
     if "result" in st.session_state:
         st.markdown("")
-        show_result(st.session_state["result"], st.session_state["memo"], currency, display_total, scale, fractional, quant_mode)
+        show_result(st.session_state["result"], md, st.session_state["memo"], currency, display_total, scale, fractional, target_yoy, quant_mode)
     else:
         st.markdown("")
-        show_baseline_overview(portfolio, md, w0, display_total, currency, fractional, quant_mode)
+        show_baseline_overview(portfolio, md, w0, display_total, currency, fractional, target_yoy, quant_mode)
 
 
 main()
