@@ -8,24 +8,93 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from src.data import MarketData, Portfolio, load_market_data, load_portfolio, synthetic_market_data
+from src.data import MarketData, Portfolio, load_market_data, synthetic_market_data
 from src.llm import ConstraintParseError, generate_client_memo, parse_constraints, relaxation_suggestions
-from src.optimizer import current_weights, rebalance
+from src.optimizer import compute_metrics, current_weights, rebalance
 from src.schemas import RebalanceConstraints, RebalanceResult
 
-st.set_page_config(page_title="Portfolio Rebalancer", page_icon="📊", layout="wide")
+st.set_page_config(page_title="Portfolio Rebalancer", page_icon="❖", layout="wide")
+
+st.markdown("""
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500&family=Inter:wght@400;500;600&display=swap');
+
+  html, body, [class*="css"] { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; }
+  h1, h2, h3 {
+    font-family: 'Newsreader', Georgia, serif !important;
+    font-weight: 500 !important;
+    letter-spacing: -0.02em;
+    color: #111111;
+  }
+  .block-container { padding-top: 2.2rem; padding-bottom: 3rem; max-width: 1240px; }
+
+  /* Subtle hairline cards */
+  div[data-testid="stMetric"] {
+    background: #FFFFFF;
+    border: 1px solid #E5E2DC;
+    border-radius: 12px;
+    padding: 16px 20px;
+    box-shadow: 0 1px 2px rgba(17, 17, 17, 0.03);
+  }
+  div[data-testid="stMetricLabel"] {
+    font-size: 0.78rem;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: #6E6A63;
+  }
+  div[data-testid="stMetricValue"] {
+    font-size: 1.5rem;
+    font-weight: 500;
+    color: #111111;
+  }
+
+  /* Refined pill/rounded buttons */
+  .stButton > button {
+    border-radius: 10px;
+    border: 1px solid #DCD8D0;
+    background-color: #FFFFFF;
+    color: #111111;
+    font-weight: 500;
+    padding: 0.55rem 1rem;
+    transition: all 0.15s ease;
+  }
+  .stButton > button:hover {
+    border-color: #1B4332;
+    color: #1B4332;
+    background-color: #F7F6F2;
+  }
+  .stButton > button[kind="primary"] {
+    background-color: #1B4332;
+    color: #FAF9F6;
+    border: 1px solid #1B4332;
+  }
+  .stButton > button[kind="primary"]:hover {
+    background-color: #143326;
+    color: #FFFFFF;
+  }
+
+  /* Clean text area & containers */
+  textarea {
+    border-radius: 10px !important;
+    border: 1px solid #DCD8D0 !important;
+    background-color: #FFFFFF !important;
+  }
+  section[data-testid="stSidebar"] {
+    border-right: 1px solid #E5E2DC;
+  }
+</style>
+""", unsafe_allow_html=True)
 
 EXAMPLES = [
-    "Cap Technology at 15% and keep turnover under 20%",
-    "Exclude XOM and increase Fixed Income to at least 35%",
-    "Cut volatility with max 5% per position and 5% turnover",
+    ("Tech Cap ≤ 15%", "Cap Technology at 15% and keep turnover under 20%"),
+    ("Exclude XOM · Bonds ≥ 35%", "Exclude XOM and increase Fixed Income to at least 35%"),
+    ("5% Position & Turnover Stress", "Cut volatility with max 5% per position and 5% turnover"),
 ]
-NAVY, TEAL = "#1f3a5f", "#2a9d8f"
+OBSIDIAN, FOREST = "#1D1D1F", "#1B4332"
 DEFAULT_PORTFOLIO = Path(__file__).parent / "data" / "default_portfolio.json"
 
 
-# ------------------------------------------------------------------------------ data
-@st.cache_data(ttl=3600, show_spinner="Loading 2 years of market data...")
+@st.cache_data(ttl=3600, show_spinner="Fetching live market data...")
 def _live(portfolio_json: str) -> MarketData:
     return load_market_data(_portfolio_from_json(portfolio_json))
 
@@ -46,17 +115,18 @@ def _portfolio_json() -> str:
     return json.dumps(json.loads(DEFAULT_PORTFOLIO.read_text()))
 
 
-# ---------------------------------------------------------------------------- sidebar
 def sidebar() -> tuple[float, float, bool, "st.delta_generator.DeltaGenerator"]:
     with st.sidebar:
-        st.header("Portfolio")
-        value_slot = st.empty()  # filled with the portfolio value once market data is loaded
+        st.markdown("### Mandate Settings")
+        value_slot = st.empty()
+        st.markdown("")
         risk = st.slider("Risk aversion (λ)", 0.1, 20.0, 1.0, 0.1, key="risk",
-                         help="Higher = stronger penalty on variance.")
-        tc = st.number_input("Transaction cost (bps per trade)", 0.0, 200.0, 10.0, 1.0, key="tc")
-        offline = st.checkbox("Offline demo mode (synthetic data)", key="offline",
-                              help="Uses simulated returns. For demos only, not real market data.")
-        up = st.file_uploader("Upload portfolio JSON", type="json")
+                         help="Higher values penalize portfolio variance more strongly.")
+        tc = st.number_input("Transaction cost (bps)", 0.0, 200.0, 10.0, 1.0, key="tc")
+        st.divider()
+        offline = st.checkbox("Demo mode (synthetic data)", key="offline",
+                              help="Uses simulated returns instead of live market data.")
+        up = st.file_uploader("Custom portfolio (.json)", type="json")
         if up is not None:
             try:
                 raw = up.getvalue().decode()
@@ -64,14 +134,13 @@ def sidebar() -> tuple[float, float, bool, "st.delta_generator.DeltaGenerator"]:
                 st.session_state["custom_portfolio"] = raw
             except Exception as e:
                 st.error(f"Invalid portfolio file: {e}")
-        if st.button("Reset to default portfolio"):
+        if st.button("Reset to Default", use_container_width=True):
             for k in ("custom_portfolio", "result", "memo", "parsed"):
                 st.session_state.pop(k, None)
             st.rerun()
     return risk, tc, offline, value_slot
 
 
-# ------------------------------------------------------------------------------ views
 def _fmt(v: float, kind: str) -> str:
     return {"pct": f"{v:.2%}", "num": f"{v:.2f}", "usd": f"${v:,.0f}"}[kind]
 
@@ -79,33 +148,46 @@ def _fmt(v: float, kind: str) -> str:
 def metrics_table(r: RebalanceResult) -> pd.DataFrame:
     a, b = r.pre_metrics, r.post_metrics
     rows = [
-        ("Annualized volatility", a.annualized_volatility, b.annualized_volatility, "pct", True),
-        ("Sharpe ratio", a.sharpe_ratio, b.sharpe_ratio, "num", False),
-        ("95% VaR (1-day)", a.var_95, b.var_95, "pct", True),
-        ("95% CVaR (1-day)", a.cvar_95, b.cvar_95, "pct", True),
-        ("Tracking error", a.tracking_error, b.tracking_error, "pct", True),
-        ("Top-5 concentration", a.top_5_concentration, b.top_5_concentration, "pct", True),
+        ("Annualized volatility", a.annualized_volatility, b.annualized_volatility, "pct"),
+        ("Sharpe ratio", a.sharpe_ratio, b.sharpe_ratio, "num"),
+        ("95% VaR (1-day)", a.var_95, b.var_95, "pct"),
+        ("95% CVaR (1-day)", a.cvar_95, b.cvar_95, "pct"),
+        ("Tracking error", a.tracking_error, b.tracking_error, "pct"),
+        ("Top-5 concentration", a.top_5_concentration, b.top_5_concentration, "pct"),
     ]
     out = []
-    for name, x, y, kind, lower_better in rows:
+    for name, x, y, kind in rows:
         d = y - x
         arrow = "▲" if d > 1e-12 else "▼" if d < -1e-12 else "•"
         out.append({"Metric": name, "Pre-trade": _fmt(x, kind), "Post-trade": _fmt(y, kind),
                     "Change": f"{arrow} {d:+.2%}" if kind == "pct" else f"{arrow} {d:+.2f}"})
-    out.append({"Metric": "One-way turnover", "Pre-trade": "-", "Post-trade": _fmt(r.one_way_turnover, "pct"), "Change": ""})
-    out.append({"Metric": "Est. transaction cost", "Pre-trade": "-", "Post-trade": _fmt(r.estimated_tc_usd, "usd"), "Change": ""})
+    out.append({"Metric": "One-way turnover", "Pre-trade": "—", "Post-trade": _fmt(r.one_way_turnover, "pct"), "Change": ""})
+    out.append({"Metric": "Est. transaction cost", "Pre-trade": "—", "Post-trade": _fmt(r.estimated_tc_usd, "usd"), "Change": ""})
     return pd.DataFrame(out)
 
 
 def grouped_bar(title: str, pre: dict[str, float], post: dict[str, float] | None = None) -> go.Figure:
-    """Pre-trade bars, plus post-trade bars when ``post`` is given."""
     keys = sorted(set(pre) | set(post or {}))
-    bars = [go.Bar(name="Pre-trade" if post else "Current", x=keys, y=[pre.get(k, 0) for k in keys], marker_color=NAVY)]
+    bars = [go.Bar(name="Current" if not post else "Pre-trade", x=keys, y=[pre.get(k, 0) for k in keys],
+                   marker_color=OBSIDIAN, marker_line_width=0)]
     if post:
-        bars.append(go.Bar(name="Post-trade", x=keys, y=[post.get(k, 0) for k in keys], marker_color=TEAL))
+        bars.append(go.Bar(name="Post-trade", x=keys, y=[post.get(k, 0) for k in keys],
+                           marker_color=FOREST, marker_line_width=0))
     fig = go.Figure(bars)
-    fig.update_layout(title=title, barmode="group", yaxis_tickformat=".0%", height=380,
-                      margin=dict(t=50, b=10, l=10, r=10), legend=dict(orientation="h", y=-0.25))
+    fig.update_layout(
+        title=dict(text=title, font=dict(family="Newsreader, Georgia, serif", size=18, color="#111111")),
+        barmode="group",
+        bargap=0.28,
+        yaxis_tickformat=".0%",
+        height=340,
+        paper_bgcolor="#FFFFFF",
+        plot_bgcolor="#FFFFFF",
+        font=dict(family="Inter, sans-serif", color="#4A4741", size=12),
+        xaxis=dict(showgrid=False, linecolor="#E5E2DC"),
+        yaxis=dict(gridcolor="#F0EDE6", zerolinecolor="#E5E2DC"),
+        margin=dict(t=48, b=16, l=16, r=16),
+        legend=dict(orientation="h", y=-0.22, x=0),
+    )
     return fig
 
 
@@ -126,64 +208,60 @@ _GROUP_LABELS = {
 
 
 def diagnostics_df(r: RebalanceResult) -> pd.DataFrame:
-    """Infeasibility table: minimum turnover needed, overall and if each constraint group is relaxed."""
     cap = r.constraints_applied.max_turnover if r.constraints_applied else float("nan")
     d = r.diagnostics
     need = d.get("all_but_turnover")
-    rows = [{"Scenario": "Requested turnover cap", "Minimum turnover needed": f"{cap:.2%}", "Feasible?": ""},
+    rows = [{"Scenario": "Requested turnover cap", "Minimum turnover needed": f"{cap:.2%}", "Feasible": "—"},
             {"Scenario": "All requested constraints", "Minimum turnover needed":
-             "impossible at any turnover" if need is None else f"{need:.2%}",
-             "Feasible?": "yes" if need is not None and need <= cap else "no"}]
+             "Impossible at any turnover" if need is None else f"{need:.2%}",
+             "Feasible": "Yes" if need is not None and need <= cap else "No"}]
     for key, label in _GROUP_LABELS.items():
         if f"without_{key}" in d:
             v = d[f"without_{key}"]
-            rows.append({"Scenario": f"If the {label} were relaxed",
-                         "Minimum turnover needed": "still impossible" if v is None else f"{v:.2%}",
-                         "Feasible?": "yes" if v is not None and v <= cap else "no"})
+            rows.append({"Scenario": f"Relax {label}",
+                         "Minimum turnover needed": "Still impossible" if v is None else f"{v:.2%}",
+                         "Feasible": "Yes" if v is not None and v <= cap else "No"})
     return pd.DataFrame(rows)
 
 
 def show_infeasible(r: RebalanceResult) -> None:
     st.error("**No feasible rebalance under these constraints.** No trades are proposed.")
     st.write(r.infeasibility_reason)
-    st.subheader("Diagnostics")
-    st.dataframe(diagnostics_df(r), hide_index=True, width="stretch")
-    st.subheader("Suggested relaxations")
-    tips = relaxation_suggestions(r)
-    if tips:
-        st.markdown("\n".join(f"- {t[0].upper() + t[1:]}" for t in tips))
-    else:
-        st.write("No single relaxation shown here restores feasibility; revisit the request as a whole.")
-    st.subheader("Current portfolio (unchanged)")
-    m = r.pre_metrics
-    st.dataframe(pd.DataFrame([
-        {"Metric": "Annualized volatility", "Value": f"{m.annualized_volatility:.2%}"},
-        {"Metric": "Sharpe ratio", "Value": f"{m.sharpe_ratio:.2f}"},
-        {"Metric": "95% CVaR (1-day)", "Value": f"{m.cvar_95:.2%}"},
-        {"Metric": "Tracking error", "Value": f"{m.tracking_error:.2%}"},
-        {"Metric": "Top-5 concentration", "Value": f"{m.top_5_concentration:.2%}"},
-    ]), hide_index=True, width="stretch")
-    c1, c2 = st.columns(2)
-    c1.plotly_chart(grouped_bar("Current sector exposure", m.sector_exposures), width="stretch")
-    c2.plotly_chart(grouped_bar("Current asset class allocation", m.asset_class_exposures), width="stretch")
+    c_left, c_right = st.columns([1.3, 1], gap="large")
+    with c_left:
+        st.subheader("Constraint Diagnostics")
+        st.dataframe(diagnostics_df(r), hide_index=True, use_container_width=True)
+    with c_right:
+        st.subheader("Recommended Relaxations")
+        tips = relaxation_suggestions(r)
+        if tips:
+            st.markdown("\n".join(f"- {t[0].upper() + t[1:]}" for t in tips))
+        else:
+            st.write("No single relaxation restores feasibility; revisit the mandate as a whole.")
 
 
 def show_result(r: RebalanceResult, memo: str) -> None:
     with st.container(border=True):
-        st.subheader("Fiduciary rationale")
+        st.subheader("Fiduciary Rationale")
         st.write(memo)
     if r.status == "INFEASIBLE":
         show_infeasible(r)
         return
     if r.max_constraint_violation > 1e-4:
         st.info(f"Whole-share rounding leaves the tightest constraint within {r.max_constraint_violation * 1e4:.1f} bp.")
-    st.subheader("Pre- vs. post-trade")
-    st.dataframe(metrics_table(r), hide_index=True, width="stretch")
-    c1, c2 = st.columns(2)
+
+    st.subheader("Risk & Exposure Comparison")
+    st.dataframe(metrics_table(r), hide_index=True, use_container_width=True)
+    c1, c2 = st.columns(2, gap="large")
     a, b = r.pre_metrics, r.post_metrics
-    c1.plotly_chart(grouped_bar("Sector exposure", a.sector_exposures, b.sector_exposures), width="stretch")
-    c2.plotly_chart(grouped_bar("Asset class allocation", a.asset_class_exposures, b.asset_class_exposures), width="stretch")
-    st.subheader("Proposed trade list")
+    with c1:
+        with st.container(border=True):
+            st.plotly_chart(grouped_bar("Sector Exposure", a.sector_exposures, b.sector_exposures), use_container_width=True)
+    with c2:
+        with st.container(border=True):
+            st.plotly_chart(grouped_bar("Asset Class Allocation", a.asset_class_exposures, b.asset_class_exposures), use_container_width=True)
+
+    st.subheader("Execution Schedule")
     if not r.trades:
         st.write("No trades required.")
         return
@@ -193,17 +271,46 @@ def show_result(r: RebalanceResult, memo: str) -> None:
     show["Notional (USD)"] = show["Notional (USD)"].map("${:,.0f}".format)
     for col in ("Weight before", "Weight after", "Δ weight"):
         show[col] = show[col].map("{:.2%}".format)
-    st.dataframe(show, hide_index=True, width="stretch")
-    st.download_button("Download Trade List (CSV)", df.to_csv(index=False), "trade_list.csv", "text/csv")
+    st.dataframe(show, hide_index=True, use_container_width=True)
+    st.download_button("Export Execution CSV", df.to_csv(index=False), "trade_list.csv", "text/csv")
     st.caption(f"Residual cash after whole-share rounding: ${r.cash_residual_usd:,.0f}. "
                "Figures are model estimates from historical data, not guarantees.")
 
 
-# -------------------------------------------------------------------------------- main
+def show_baseline_overview(portfolio: Portfolio, md: MarketData, w0, total: float) -> None:
+    m = compute_metrics(w0, md, portfolio)
+    k1, k2, k3, k4, k5 = st.columns(5)
+    k1.metric("Total Assets", f"${total:,.0f}")
+    k2.metric("Volatility (Ann.)", f"{m.annualized_volatility:.2%}")
+    k3.metric("Sharpe Ratio", f"{m.sharpe_ratio:.2f}")
+    k4.metric("95% 1-Day CVaR", f"{m.cvar_95:.2%}")
+    k5.metric(f"Tracking Error ({portfolio.benchmark})", f"{m.tracking_error:.2%}")
+
+    st.markdown("")
+    c1, c2 = st.columns(2, gap="large")
+    with c1:
+        with st.container(border=True):
+            st.plotly_chart(grouped_bar("Current Sector Exposure", m.sector_exposures), use_container_width=True)
+    with c2:
+        with st.container(border=True):
+            st.plotly_chart(grouped_bar("Current Asset Class Allocation", m.asset_class_exposures), use_container_width=True)
+
+    with st.expander(f"Holdings Ledger ({len(portfolio.tickers)} positions)", expanded=False):
+        pos = portfolio.positions.loc[md.tickers].copy()
+        prices = md.prices.loc[md.tickers]
+        pos["Price"] = prices.map("${:,.2f}".format)
+        pos["Market Value"] = (pos["shares"] * prices).map("${:,.0f}".format)
+        pos["Weight"] = [f"{w:.2%}" for w in w0]
+        st.dataframe(
+            pos.reset_index()[["ticker", "name", "asset_class", "sector", "shares", "Price", "Market Value", "Weight"]],
+            hide_index=True,
+            use_container_width=True,
+        )
+
+
 def main() -> None:
-    st.title("Conversational Portfolio Rebalancer")
-    st.caption("Describe your constraints in plain English. Language is handled by the LLM, "
-               "all numbers are computed by a deterministic optimiser.")
+    st.title("Portfolio Rebalancer")
+    st.caption("Natural-language mandate parsing · Ledoit-Wolf shrinkage & convex optimization · Number-grounded fiduciary rationale")
 
     pj = _portfolio_json()
     portfolio = _portfolio_from_json(pj)
@@ -212,33 +319,39 @@ def main() -> None:
         md = _synthetic(pj) if offline else _live(pj)
     except Exception as e:
         st.error(f"Could not load live market data: {e}")
-        st.info("Tick **Offline demo mode** in the sidebar to try the app with simulated data.")
+        st.info("Enable **Demo mode** in the sidebar to run with simulated market data.")
         return
     if md.source == "synthetic":
         st.warning("**DEMO DATA.** Returns are simulated, not real market data. Do not act on these results.")
-    _, total = current_weights(portfolio, md)
-    value_slot.metric("Current portfolio value", f"${total:,.0f}")
+    w0, total = current_weights(portfolio, md)
+    value_slot.metric("Portfolio Value", f"${total:,.0f}")
 
-    st.write("**Try an example**")
-    cols = st.columns(len(EXAMPLES))
-    for col, ex in zip(cols, EXAMPLES):
-        if col.button(ex, width="stretch"):
-            st.session_state["prompt"] = ex
-    prompt = st.text_area("Your request", key="prompt", height=90,
-                          placeholder="e.g. Cap Technology at 15% and keep turnover under 20%")
-    manual = st.checkbox("Skip AI parsing: enter constraints as JSON", key="manual")
-    manual_json = ""
-    if manual:
-        manual_json = st.text_area("Constraints JSON", height=140, key="manual_json",
-                                   value=RebalanceConstraints().model_dump_json(indent=2))
+    with st.container(border=True):
+        st.caption("PRESET MANDATES")
+        cols = st.columns(len(EXAMPLES))
+        for col, (label, full_prompt) in zip(cols, EXAMPLES):
+            if col.button(label, use_container_width=True):
+                st.session_state["prompt"] = full_prompt
+        prompt = st.text_area("Client Mandate", key="prompt", height=84,
+                              placeholder="e.g. Cap Technology at 15% and keep turnover under 20%")
+        c_left, c_right = st.columns([3.2, 1])
+        with c_left:
+            manual = st.checkbox("Skip AI parsing: enter constraints as JSON", key="manual")
+        manual_json = ""
+        if manual:
+            manual_json = st.text_area("Constraints JSON", height=140, key="manual_json",
+                                       value=RebalanceConstraints().model_dump_json(indent=2))
+        with c_right:
+            run_clicked = st.button("Run Rebalance", type="primary", use_container_width=True,
+                                    disabled=not (prompt.strip() or manual))
 
-    if st.button("Rebalance", type="primary", disabled=not (prompt.strip() or manual)):
+    if run_clicked:
         try:
             sectors = sorted(portfolio.positions["sector"].unique())
             if manual:
                 parsed = RebalanceConstraints.model_validate_json(manual_json)
             else:
-                with st.spinner("Interpreting request..."):
+                with st.spinner("Interpreting mandate..."):
                     parsed = parse_constraints(prompt, sectors, portfolio.tickers)
             merged = parsed.model_dump()
             if "risk_aversion" not in parsed.model_fields_set:
@@ -246,9 +359,9 @@ def main() -> None:
             if "transaction_cost_bps" not in parsed.model_fields_set:
                 merged["transaction_cost_bps"] = tc
             constraints = RebalanceConstraints(**merged)
-            with st.spinner("Optimising..."):
+            with st.spinner("Solving convex optimization..."):
                 result = rebalance(portfolio, md, constraints)
-            with st.spinner("Writing rationale..."):
+            with st.spinner("Drafting fiduciary rationale..."):
                 memo = generate_client_memo(result, prompt or "(constraints entered manually)")
             st.session_state.update(result=result, memo=memo, parsed=constraints)
         except (ConstraintParseError, ValueError) as e:
@@ -260,9 +373,12 @@ def main() -> None:
             st.info("No API key? Tick **Skip AI parsing** above to enter constraints as JSON.")
 
     if "result" in st.session_state:
-        with st.expander("Constraints applied", expanded=False):
+        with st.expander("Validated Constraint Schema", expanded=False):
             st.json(json.loads(st.session_state["parsed"].model_dump_json()))
         show_result(st.session_state["result"], st.session_state["memo"])
+    else:
+        st.markdown("")
+        show_baseline_overview(portfolio, md, w0, total)
 
 
 main()
