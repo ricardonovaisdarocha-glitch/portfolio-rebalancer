@@ -144,8 +144,8 @@ def sparkline_chart(ticker: str, info: dict) -> go.Figure:
 
 def main() -> None:
     with st.sidebar:
-        st.page_link("app.py", label="Portfolio", icon="❖")
-        st.page_link("pages/1_Live_Market_Ticker.py", label="Market Pulse", icon="📈")
+        st.page_link("app.py", label="Portfolio", icon=":material/account_balance:")
+        st.page_link("pages/1_Live_Market_Ticker.py", label="Market Pulse", icon=":material/show_chart:")
         st.divider()
 
     st.title("Market Pulse")
