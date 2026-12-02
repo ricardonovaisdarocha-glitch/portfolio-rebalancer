@@ -1,4 +1,4 @@
-"""Live Market Ticker & Signal Scanner."""
+"""Live Market Ticker, Sentiment Gauge & Fundamentals."""
 from __future__ import annotations
 
 from datetime import datetime
@@ -10,7 +10,7 @@ import streamlit as st
 import yfinance as yf
 
 st.set_page_config(
-    page_title="Market Pulse | Buy, Sell or Don't Touch",
+    page_title="Market Pulse | Sentiment Gauge & Fundamentals",
     page_icon="📈",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -46,6 +46,15 @@ st.markdown(
       .badge-buy { background: #E6F4EA; color: #1B4332; border: 1px solid #B7E4C7; }
       .badge-sell { background: #FCE8E6; color: #9B2226; border: 1px solid #F5C2C7; }
       .badge-hold { background: #FEF7E0; color: #8C6D1F; border: 1px solid #F6E09D; }
+
+      .fund-card {
+        background: #FFFFFF;
+        border: 1px solid #E5E2DC;
+        border-radius: 14px;
+        padding: 16px 20px;
+      }
+      .fund-label { font-size: 0.74rem; color: #6E6A63; text-transform: uppercase; letter-spacing: 0.04em; }
+      .fund-val { font-size: 1.05rem; font-weight: 600; color: #111111; margin-top: 3px; }
       section[data-testid="stSidebar"] { border-right: 1px solid #E5E2DC; }
     </style>
     """,
@@ -65,9 +74,21 @@ RANGE_DAYS = {
 }
 
 
+def _fmt_compact(val: float | None, prefix: str = "") -> str:
+    if val is None or not np.isfinite(val) or val == 0:
+        return "—"
+    abs_v = abs(val)
+    if abs_v >= 1e12:
+        return f"{prefix}{val / 1e12:.2f}T"
+    if abs_v >= 1e9:
+        return f"{prefix}{val / 1e9:.2f}B"
+    if abs_v >= 1e6:
+        return f"{prefix}{val / 1e6:.2f}M"
+    return f"{prefix}{val:,.2f}"
+
+
 @st.cache_data(ttl=55, show_spinner=False)
 def fetch_ticker_data(tickers: list[str]) -> dict[str, pd.DataFrame]:
-    """Download 1 year of daily bars for all tickers in one batched call."""
     if not tickers:
         return {}
     raw = yf.download(tickers, period="1y", interval="1d", group_by="ticker", auto_adjust=True, progress=False)
@@ -83,8 +104,27 @@ def fetch_ticker_data(tickers: list[str]) -> dict[str, pd.DataFrame]:
     return out
 
 
+@st.cache_data(ttl=300, show_spinner=False)
+def fetch_fundamentals(ticker: str) -> dict:
+    try:
+        info = yf.Ticker(ticker).info or {}
+    except Exception:
+        info = {}
+    div_yield = info.get("dividendYield")
+    if div_yield is not None and div_yield > 1.0:
+        div_yield = div_yield / 100.0
+    return {
+        "market_cap": info.get("marketCap"),
+        "pe_ratio": info.get("trailingPE"),
+        "eps": info.get("trailingEps"),
+        "div_yield": div_yield,
+        "high_52w": info.get("fiftyTwoWeekHigh"),
+        "low_52w": info.get("fiftyTwoWeekLow"),
+    }
+
+
 def compute_signal(df: pd.DataFrame) -> dict:
-    """Rule-based Buy / Sell / Don't Touch signal using Trend, RSI(14), and Volatility."""
+    """Computes a 0-100 RPM sentiment score (0=green/calm, 100=red/hot) & short signal."""
     close = df["Close"].squeeze()
     price = float(close.iloc[-1])
     prev = float(close.iloc[-2]) if len(close) > 1 else price
@@ -100,23 +140,26 @@ def compute_signal(df: pd.DataFrame) -> dict:
     sma200 = float(close.rolling(200).mean().iloc[-1]) if len(close) >= 200 else sma50
     vol_30d = float(close.pct_change().tail(30).std() * np.sqrt(252))
 
-    if vol_30d > 0.45:
-        signal, css, reason = "DON'T TOUCH", "badge-hold", f"Hohe Schwankung ({vol_30d:.0%}/Jahr) — aktuell zu unruhig für einen entspannten Einstieg."
-    elif rsi > 72:
-        signal, css, reason = "SELL / TRIM", "badge-sell", f"Stark überhitzt (RSI {rsi:.0f}) — Teilgewinne sichern kann sinnvoll sein."
+    # Sentiment / Heat RPM score: 0 = calm/green, 100 = overheated/high-volatility/red
+    heat_score = int(np.clip(round(0.55 * rsi + 0.45 * min(vol_30d * 140, 100)), 0, 100))
+
+    if vol_30d > 0.45 or heat_score >= 72:
+        signal, css, reason = "TRIM / HOT", "badge-sell", f"Hohe Drehzahl ({heat_score} RPM · Vola {vol_30d:.0%}/J, RSI {rsi:.0f}) — überhitzt oder unruhig."
     elif price < sma50 and price < sma200 and rsi < 45:
-        signal, css, reason = "SELL / TRIM", "badge-sell", f"Unter 50- & 200-Tage-Linie (RSI {rsi:.0f}) — schwache Dynamik."
-    elif price > sma50 and 35 <= rsi <= 68:
-        signal, css, reason = "BUY", "badge-buy", f"Sauberer Aufwärtstrend über 50-Tage-Linie (RSI {rsi:.0f}, Vola {vol_30d:.0%})."
+        signal, css, reason = "TRIM / WEAK", "badge-sell", f"Unter 50- & 200-Tage-Linie (RSI {rsi:.0f}, {heat_score} RPM) — schwacher Trend."
+    elif price > sma50 and 35 <= rsi <= 68 and heat_score <= 55:
+        signal, css, reason = "BUY", "badge-buy", f"Ruhiger Aufwärtstrend über 50-Tage-Schnitt ({heat_score} RPM · RSI {rsi:.0f})."
     else:
-        signal, css, reason = "DON'T TOUCH", "badge-hold", f"Seitwärts / gemischtes Bild (RSI {rsi:.0f}) — lieber auf ein klareres Signal warten."
+        signal, css, reason = "WATCH", "badge-hold", f"Mittlere Drehzahl ({heat_score} RPM · RSI {rsi:.0f}) — abwarten oder beobachten."
 
     return {
         "price": price,
         "day_chg": day_chg,
         "rsi": rsi,
         "sma50": sma50,
+        "sma200": sma200,
         "vol_30d": vol_30d,
+        "heat_score": heat_score,
         "signal": signal,
         "css": css,
         "reason": reason,
@@ -124,27 +167,73 @@ def compute_signal(df: pd.DataFrame) -> dict:
     }
 
 
+def sentiment_gauge(score: int) -> go.Figure:
+    """Velocimeter-style gauge: 0 = green, 100 = red."""
+    fig = go.Figure(
+        go.Indicator(
+            mode="gauge+number",
+            value=score,
+            number={"suffix": " RPM", "font": {"size": 28, "color": "#111111"}},
+            title={"text": "Sentiment & Heat Gauge (0 = Grün · 100 = Rot)", "font": {"size": 14, "color": "#4A4741"}},
+            gauge={
+                "axis": {"range": [0, 100], "tickwidth": 1, "tickcolor": "#6E6A63"},
+                "bar": {"color": "#111111", "thickness": 0.25},
+                "bgcolor": "#FFFFFF",
+                "borderwidth": 1,
+                "bordercolor": "#E5E2DC",
+                "steps": [
+                    {"range": [0, 35], "color": "#B7E4C7"},
+                    {"range": [35, 70], "color": "#F6E09D"},
+                    {"range": [70, 100], "color": "#F5C2C7"},
+                ],
+                "threshold": {
+                    "line": {"color": "#9B2226", "width": 3},
+                    "thickness": 0.8,
+                    "value": 75,
+                },
+            },
+        )
+    )
+    fig.update_layout(
+        height=250,
+        paper_bgcolor="#FFFFFF",
+        margin=dict(t=42, b=10, l=20, r=20),
+        font=dict(family="Inter, sans-serif"),
+    )
+    return fig
+
+
 def price_chart(ticker: str, info: dict, horizon: str) -> go.Figure:
     days = RANGE_DAYS.get(horizon, 66)
     s = info["series"].tail(days)
     color = "#1B4332" if info["day_chg"] >= 0 else "#9B2226"
     fig = go.Figure()
-    fig.add_trace(go.Scatter(
-        x=s.index, y=s.values, mode="lines", name=ticker,
-        line=dict(color=color, width=2.2),
-        fill="tozeroy",
-        fillcolor="rgba(27,67,50,0.08)" if info["day_chg"] >= 0 else "rgba(155,34,38,0.08)",
-    ))
-    fig.add_trace(go.Scatter(
-        x=s.index, y=s.rolling(50).mean(), mode="lines", name="50-Tage-Schnitt",
-        line=dict(color="#8C6D1F", width=1.4, dash="dot"),
-    ))
+    fig.add_trace(
+        go.Scatter(
+            x=s.index,
+            y=s.values,
+            mode="lines",
+            name=ticker,
+            line=dict(color=color, width=2.2),
+            fill="tozeroy",
+            fillcolor="rgba(27,67,50,0.08)" if info["day_chg"] >= 0 else "rgba(155,34,38,0.08)",
+        )
+    )
+    fig.add_trace(
+        go.Scatter(
+            x=s.index,
+            y=s.rolling(50).mean(),
+            mode="lines",
+            name="50-Tage-Schnitt",
+            line=dict(color="#8C6D1F", width=1.4, dash="dot"),
+        )
+    )
     fig.update_layout(
-        title=dict(text=f"{ticker} · {horizon}-Verlauf & Trend", font=dict(family="Newsreader, Georgia, serif", size=19)),
-        height=340,
+        title=dict(text=f"{ticker} · {horizon}-Verlauf & Trend", font=dict(family="Newsreader, Georgia, serif", size=18)),
+        height=320,
         paper_bgcolor="#FFFFFF",
         plot_bgcolor="#FFFFFF",
-        margin=dict(t=55, b=20, l=20, r=20),
+        margin=dict(t=52, b=20, l=20, r=20),
         xaxis=dict(showgrid=False, linecolor="#E5E2DC"),
         yaxis=dict(gridcolor="#F0EDE6"),
         legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1.0),
@@ -156,28 +245,33 @@ def main() -> None:
     with st.sidebar:
         st.page_link("app.py", label="Portfolio", icon=":material/account_balance:")
         st.page_link("pages/1_Live_Market_Ticker.py", label="Market Pulse", icon=":material/show_chart:")
+        st.page_link("pages/2_Market_News.py", label="Market News", icon=":material/newspaper:")
         st.divider()
         if st.button("Watchlist zurücksetzen", use_container_width=True):
             st.session_state["watchlist"] = DEFAULT_WATCHLIST.copy()
             st.rerun()
 
     st.title("Market Pulse")
-    st.caption("Live-Watchlist · Regelbasierte Buy / Sell / Don't Touch-Signale auf Basis von Trend, RSI und Schwankung.")
+    st.caption("Live-Watchlist · Sentiment-Tacho (0 = grün/ruhig, 100 = rot/überhitzt), Kennzahlen & Kursverlauf.")
 
     if "watchlist" not in st.session_state:
         st.session_state["watchlist"] = DEFAULT_WATCHLIST.copy()
 
     c1, c2, c3 = st.columns([2.2, 1.2, 1.0])
     with c1:
-        new_ticker = st.text_input(
-            "Ticker hinzufügen (z. B. UBSG.SW, META, SPY)",
-            placeholder="Symbol eingeben und Enter drücken",
-            label_visibility="collapsed",
-        ).strip().upper()
+        new_ticker = (
+            st.text_input(
+                "Ticker hinzufügen (z. B. UBSG.SW, META, SPY)",
+                placeholder="Symbol eingeben und Enter drücken",
+                label_visibility="collapsed",
+            )
+            .strip()
+            .upper()
+        )
         if new_ticker and new_ticker not in st.session_state["watchlist"]:
             st.session_state["watchlist"].insert(0, new_ticker)
     with c2:
-        signal_filter = st.selectbox("Signal filtern", ["Alle Signale", "BUY", "SELL / TRIM", "DON'T TOUCH"], label_visibility="collapsed")
+        signal_filter = st.selectbox("Signal filtern", ["Alle Signale", "BUY", "WATCH", "TRIM / HOT", "TRIM / WEAK"], label_visibility="collapsed")
     with c3:
         auto_refresh = st.toggle("Auto-Refresh (60s)", value=True)
 
@@ -194,10 +288,7 @@ def main() -> None:
         results = {t: compute_signal(df) for t, df in data.items()}
         st.caption(f"Stand: **{datetime.now().strftime('%H:%M:%S')}** · {len(results)} Titel aktiv")
 
-        shown = [
-            (t, info) for t, info in results.items()
-            if signal_filter == "Alle Signale" or info["signal"] == signal_filter
-        ]
+        shown = [(t, info) for t, info in results.items() if signal_filter == "Alle Signale" or info["signal"] == signal_filter]
         cols = st.columns(3, gap="medium")
         for idx, (t, info) in enumerate(shown):
             chg_cls = "chg-up" if info["day_chg"] >= 0 else "chg-dn"
@@ -209,7 +300,7 @@ def main() -> None:
                     <div class="ticker-card">
                       <div class="ticker-top">
                         <span class="ticker-sym">{t}</span>
-                        <span class="badge {info['css']}">{info['signal']}</span>
+                        <span class="badge {info['css']}">{info['signal']} · {info['heat_score']} RPM</span>
                       </div>
                       <div class="ticker-price">{curr}{info['price']:,.2f}</div>
                       <div class="{chg_cls}">{arrow} {info['day_chg']:+.2%} heute</div>
@@ -220,7 +311,7 @@ def main() -> None:
                 )
 
         st.divider()
-        st.subheader("Einzeltitel prüfen")
+        st.subheader("Einzeltitel im Detail")
         ctrl1, ctrl2, ctrl3 = st.columns([1.8, 1.0, 1.2])
         with ctrl1:
             pick = st.selectbox("Titel auswählen", list(results.keys()))
@@ -232,20 +323,44 @@ def main() -> None:
         info = results[pick]
         curr = "CHF " if pick.endswith(".SW") else "$"
         approx_shares = sample_budget / info["price"] if info["price"] > 0 else 0.0
+        fund = fetch_fundamentals(pick)
 
-        m1, m2, m3, m4 = st.columns(4)
-        m1.metric("Signal", info["signal"])
-        m2.metric("Aktueller Kurs", f"{curr}{info['price']:,.2f}", f"{info['day_chg']:+.2%}")
-        m3.metric("≈ Anteile für Einsatz", f"{approx_shares:.2f}", help="Rechnerische Anteile für deinen eingegebenen Test-Einsatz.")
-        m4.metric("30-Tage-Schwankung", f"{info['vol_30d']:.1%}", f"RSI {info['rsi']:.0f}", delta_color="off")
+        top_l, top_r = st.columns([1.15, 1.85], gap="large")
+        with top_l:
+            with st.container(border=True):
+                st.plotly_chart(sentiment_gauge(info["heat_score"]), use_container_width=True, config={"displayModeBar": False})
+                st.caption(info["reason"])
+        with top_r:
+            m1, m2, m3 = st.columns(3)
+            m1.metric("Signal", info["signal"])
+            m2.metric("Aktueller Kurs", f"{curr}{info['price']:,.2f}", f"{info['day_chg']:+.2%}")
+            m3.metric("≈ Anteile", f"{approx_shares:.2f}", f"für {curr}{sample_budget:,.0f}", delta_color="off")
 
+            st.markdown("")
+            f1, f2, f3 = st.columns(3)
+            f1.metric("50-Tage-Schnitt", f"{curr}{info['sma50']:,.2f}")
+            f2.metric("200-Tage-Schnitt", f"{curr}{info['sma200']:,.2f}")
+            f3.metric("30-Tage-Schwankung", f"{info['vol_30d']:.1%}", f"RSI {info['rsi']:.0f}", delta_color="off")
+
+        st.markdown("")
+        with st.container(border=True):
+            st.markdown("**Fundamentals & Kennzahlen**")
+            fc1, fc2, fc3, fc4, fc5, fc6 = st.columns(6)
+            fc1.markdown(f'<div class="fund-label">Market Cap</div><div class="fund-val">{_fmt_compact(fund["market_cap"], curr)}</div>', unsafe_allow_html=True)
+            fc2.markdown(f'<div class="fund-label">KGV (P/E)</div><div class="fund-val">{_fmt_compact(fund["pe_ratio"])}</div>', unsafe_allow_html=True)
+            fc3.markdown(f'<div class="fund-label">EPS</div><div class="fund-val">{_fmt_compact(fund["eps"], curr)}</div>', unsafe_allow_html=True)
+            fc4.markdown(f'<div class="fund-label">Dividende</div><div class="fund-val">{f"{fund['div_yield']:.2%}" if fund["div_yield"] else "—"}</div>', unsafe_allow_html=True)
+            fc5.markdown(f'<div class="fund-label">52W Hoch</div><div class="fund-val">{f"{curr}{fund['high_52w']:,.2f}" if fund["high_52w"] else "—"}</div>', unsafe_allow_html=True)
+            fc6.markdown(f'<div class="fund-label">52W Tief</div><div class="fund-val">{f"{curr}{fund['low_52w']:,.2f}" if fund["low_52w"] else "—"}</div>', unsafe_allow_html=True)
+
+        st.markdown("")
         with st.container(border=True):
             st.plotly_chart(price_chart(pick, info, horizon), use_container_width=True, config={"displayModeBar": False})
 
     render_live_board()
 
     st.caption(
-        "**Hinweis:** Die Signale basieren rein auf historischen Kursmustern (Trend, RSI, Schwankung) zu Lernzwecken und sind keine Anlageberatung."
+        "**Hinweis:** Der Sentiment-Tacho und die Signale basieren auf historischen Kurs- und Volatilitätsdaten zu Lernzwecken und sind keine Anlageberatung."
     )
 
 
