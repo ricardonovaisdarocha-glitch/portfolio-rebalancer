@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -61,6 +62,7 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
+ROOT_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_WATCHLIST = [
     "AAPL", "NVDA", "MSFT", "AMZN", "TSLA",
     "VOO", "GLD", "NESN.SW", "NOVN.SW", "ROG.SW",
@@ -124,7 +126,6 @@ def fetch_fundamentals(ticker: str) -> dict:
 
 
 def compute_signal(df: pd.DataFrame) -> dict:
-    """Computes a 0-100 RPM sentiment score (0=green/calm, 100=red/hot) & short signal."""
     close = df["Close"].squeeze()
     price = float(close.iloc[-1])
     prev = float(close.iloc[-2]) if len(close) > 1 else price
@@ -140,7 +141,6 @@ def compute_signal(df: pd.DataFrame) -> dict:
     sma200 = float(close.rolling(200).mean().iloc[-1]) if len(close) >= 200 else sma50
     vol_30d = float(close.pct_change().tail(30).std() * np.sqrt(252))
 
-    # Sentiment / Heat RPM score: 0 = calm/green, 100 = overheated/high-volatility/red
     heat_score = int(np.clip(round(0.55 * rsi + 0.45 * min(vol_30d * 140, 100)), 0, 100))
 
     if vol_30d > 0.45 or heat_score >= 72:
@@ -168,7 +168,6 @@ def compute_signal(df: pd.DataFrame) -> dict:
 
 
 def sentiment_gauge(score: int) -> go.Figure:
-    """Velocimeter-style gauge: 0 = green, 100 = red."""
     fig = go.Figure(
         go.Indicator(
             mode="gauge+number",
@@ -245,7 +244,8 @@ def main() -> None:
     with st.sidebar:
         st.page_link("app.py", label="Portfolio", icon=":material/account_balance:")
         st.page_link("pages/1_Live_Market_Ticker.py", label="Market Pulse", icon=":material/show_chart:")
-        st.page_link("pages/2_Market_News.py", label="Market News", icon=":material/newspaper:")
+        if (ROOT_DIR / "pages" / "2_Market_News.py").exists():
+            st.page_link("pages/2_Market_News.py", label="Market News", icon=":material/newspaper:")
         st.divider()
         if st.button("Watchlist zurücksetzen", use_container_width=True):
             st.session_state["watchlist"] = DEFAULT_WATCHLIST.copy()
