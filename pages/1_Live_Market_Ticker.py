@@ -13,6 +13,7 @@ st.set_page_config(
     page_title="Market Pulse | Buy, Sell or Don't Touch",
     page_icon="📈",
     layout="wide",
+    initial_sidebar_state="expanded",
 )
 
 st.markdown(
@@ -45,6 +46,7 @@ st.markdown(
       .badge-buy { background: #E6F4EA; color: #1B4332; border: 1px solid #B7E4C7; }
       .badge-sell { background: #FCE8E6; color: #9B2226; border: 1px solid #F5C2C7; }
       .badge-hold { background: #FEF7E0; color: #8C6D1F; border: 1px solid #F6E09D; }
+      section[data-testid="stSidebar"] { border-right: 1px solid #E5E2DC; }
     </style>
     """,
     unsafe_allow_html=True,
@@ -147,6 +149,9 @@ def main() -> None:
         st.page_link("app.py", label="Portfolio", icon=":material/account_balance:")
         st.page_link("pages/1_Live_Market_Ticker.py", label="Market Pulse", icon=":material/show_chart:")
         st.divider()
+        if st.button("Reset Watchlist", use_container_width=True):
+            st.session_state["watchlist"] = DEFAULT_WATCHLIST.copy()
+            st.rerun()
 
     st.title("Market Pulse")
     st.caption("Swissquote & Robinhood-inspired watchlist · Rule-based Buy / Sell / Don't Touch signals updated live.")
