@@ -435,6 +435,7 @@ def sidebar() -> tuple[Settings, "st.delta_generator.DeltaGenerator"]:
     with st.sidebar:
         st.page_link("app.py", label="Portfolio", icon=":material/account_balance:")
         st.page_link("pages/1_Live_Market_Ticker.py", label="Market Pulse", icon=":material/show_chart:")
+        st.page_link("pages/2_Market_News.py", label="Market News", icon=":material/newspaper:")
         st.divider()
 
         st.markdown("### Settings")
