@@ -10,12 +10,11 @@ import streamlit as st
 import yfinance as yf
 
 st.set_page_config(
-    page_title="Live Market Ticker | Buy, Sell or Don't Touch",
+    page_title="Market Pulse | Buy, Sell or Don't Touch",
     page_icon="📈",
     layout="wide",
 )
 
-# Match your quiet-luxury theme + crisp trading badges
 st.markdown(
     """
     <style>
@@ -82,19 +81,16 @@ def compute_signal(df: pd.DataFrame) -> dict:
     prev = float(close.iloc[-2]) if len(close) > 1 else price
     day_chg = (price - prev) / prev if prev else 0.0
 
-    # 14-day RSI
     delta = close.diff()
     gain = delta.clip(lower=0).rolling(14).mean()
     loss = (-delta.clip(upper=0)).rolling(14).mean()
     rs = gain / loss.replace(0, np.nan)
     rsi = float((100 - (100 / (1 + rs))).iloc[-1]) if not rs.isna().all() else 50.0
 
-    # Moving averages & 30-day annualized volatility
     sma50 = float(close.rolling(50).mean().iloc[-1]) if len(close) >= 50 else float(close.mean())
     sma200 = float(close.rolling(200).mean().iloc[-1]) if len(close) >= 200 else sma50
     vol_30d = float(close.pct_change().tail(30).std() * np.sqrt(252))
 
-    # Decision rules
     if vol_30d > 0.45:
         signal, css, reason = "DON'T TOUCH", "badge-hold", f"High volatility ({vol_30d:.0%}/yr) — too bumpy for calm investing."
     elif rsi > 72:
@@ -147,13 +143,17 @@ def sparkline_chart(ticker: str, info: dict) -> go.Figure:
 
 
 def main() -> None:
-    st.title("Live Market Ticker")
+    with st.sidebar:
+        st.page_link("app.py", label="Portfolio", icon="❖")
+        st.page_link("pages/1_Live_Market_Ticker.py", label="Market Pulse", icon="📈")
+        st.divider()
+
+    st.title("Market Pulse")
     st.caption("Swissquote & Robinhood-inspired watchlist · Rule-based Buy / Sell / Don't Touch signals updated live.")
 
     if "watchlist" not in st.session_state:
         st.session_state["watchlist"] = DEFAULT_WATCHLIST.copy()
 
-    # Controls bar
     c1, c2, c3 = st.columns([2.2, 1.2, 1.0])
     with c1:
         new_ticker = st.text_input(
@@ -181,7 +181,6 @@ def main() -> None:
         results = {t: compute_signal(df) for t, df in data.items()}
         st.caption(f"Last updated: **{datetime.now().strftime('%H:%M:%S')}** · Showing {len(results)} symbols (US & SIX Swiss Exchange)")
 
-        # Filtered Robinhood/Swissquote card grid (3 columns)
         shown = [
             (t, info) for t, info in results.items()
             if signal_filter == "All Signals" or info["signal"] == signal_filter
@@ -207,7 +206,6 @@ def main() -> None:
                     unsafe_allow_html=True,
                 )
 
-        # Deep-dive chart selector
         st.divider()
         st.subheader("Stock Inspector")
         pick = st.selectbox("Select a stock to inspect its 90-day chart & indicators", list(results.keys()))
