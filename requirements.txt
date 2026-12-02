@@ -1,0 +1,12 @@
+yfinance>=0.2.40
+pandas>=2.0
+numpy>=1.26
+cvxpy>=1.5
+clarabel>=0.9
+scikit-learn>=1.4
+anthropic>=0.40
+pydantic>=2.0
+python-dotenv>=1.0
+streamlit>=1.35
+plotly>=5.20
+pytest>=8.0
