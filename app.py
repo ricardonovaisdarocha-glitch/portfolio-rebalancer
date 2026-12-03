@@ -172,7 +172,7 @@ def plan_from_targets(portfolio: Portfolio, md: MarketData, w0: np.ndarray, w_t:
     w_after = w0 + delta
     trades = [
         TradeOrder(
-            ticker=t,
+            ticker=tk,
             action="BUY" if delta[i] > 0 else "SELL",
             shares=int(round(abs(delta[i]) * total / prices[i])),
             price=float(prices[i]),
@@ -181,11 +181,11 @@ def plan_from_targets(portfolio: Portfolio, md: MarketData, w0: np.ndarray, w_t:
             weight_after=float(w_after[i]),
             weight_delta=float(delta[i]),
         )
-        for i, t in enumerate(md.tickers)
+        for i, tk in enumerate(md.tickers)
         if delta[i] != 0.0
     ]
     trades.sort(key=lambda x: (x.action != "SELL", -x.notional_usd))
-    gross = sum(t.notional_usd for t in trades)
+    gross = sum(tr.notional_usd for tr in trades)
     return RebalanceResult(
         status="OPTIMAL",
         pre_metrics=compute_metrics(w0, md, portfolio),
@@ -195,44 +195,44 @@ def plan_from_targets(portfolio: Portfolio, md: MarketData, w0: np.ndarray, w_t:
         gross_traded_usd=gross,
         estimated_tc_usd=transaction_cost_usd(gross, tc_bps),
         portfolio_value_usd=total,
-        target_weights={t: float(w_t[i]) for i, t in enumerate(md.tickers)},
+        target_weights={tk: float(w_t[i]) for i, tk in enumerate(md.tickers)},
     )
 
 
 def _fund_buys_from_sells(trades: list[TradeOrder], v_usd: float) -> list[TradeOrder]:
     trades = list(trades)
-    sells = sum(t.notional_usd for t in trades if t.action == "SELL")
-    while sum(t.notional_usd for t in trades if t.action == "BUY") > sells + 1e-9:
-        buys = [i for i, t in enumerate(trades) if t.action == "BUY" and t.shares > 0]
+    sells = sum(tr.notional_usd for tr in trades if tr.action == "SELL")
+    while sum(tr.notional_usd for tr in trades if tr.action == "BUY") > sells + 1e-9:
+        buys = [i for i, tr in enumerate(trades) if tr.action == "BUY" and tr.shares > 0]
         if not buys:
             break
         i = max(buys, key=lambda k: trades[k].notional_usd - abs(trades[k].weight_after - trades[k].weight_before) * v_usd)
-        t = trades[i]
-        trades[i] = t.model_copy(update={"shares": t.shares - 1, "notional_usd": (t.shares - 1) * t.price})
-    return [t for t in trades if t.shares > 0]
+        tr = trades[i]
+        trades[i] = tr.model_copy(update={"shares": tr.shares - 1, "notional_usd": (tr.shares - 1) * tr.price})
+    return [tr for tr in trades if tr.shares > 0]
 
 
 def to_user_scale(r: RebalanceResult, v_usd: float, tc_bps: float, fractional: bool) -> RebalanceResult:
     if r.status != "OPTIMAL":
         return r.model_copy(update={"portfolio_value_usd": v_usd})
     trades: list[TradeOrder] = []
-    for t in r.trades:
-        value = abs(t.weight_after - t.weight_before) * v_usd
+    for tr in r.trades:
+        value = abs(tr.weight_after - tr.weight_before) * v_usd
         if fractional:
             shares, value = 0, round(value, 2)
             if value < 0.01:
                 continue
         else:
-            shares = int(round(value / t.price))
-            if t.action == "SELL":
-                shares = min(shares, int(round(t.weight_before * v_usd / t.price)))
-            value = shares * t.price
+            shares = int(round(value / tr.price))
+            if tr.action == "SELL":
+                shares = min(shares, int(round(tr.weight_before * v_usd / tr.price)))
+            value = shares * tr.price
             if shares == 0:
                 continue
-        trades.append(t.model_copy(update={"shares": shares, "notional_usd": value}))
+        trades.append(tr.model_copy(update={"shares": shares, "notional_usd": value}))
     if not fractional:
         trades = _fund_buys_from_sells(trades, v_usd)
-    gross = sum(t.notional_usd for t in trades)
+    gross = sum(tr.notional_usd for tr in trades)
     return r.model_copy(
         update={
             "trades": trades,
@@ -245,17 +245,17 @@ def to_user_scale(r: RebalanceResult, v_usd: float, tc_bps: float, fractional: b
     )
 
 
-def reason_for(t: TradeOrder, r: RebalanceResult, c: RebalanceConstraints | None, sector: str, asset_class: str) -> str:
+def reason_for(tr: TradeOrder, r: RebalanceResult, c: RebalanceConstraints | None, sector: str, asset_class: str) -> str:
     if c is None:
         return "Moves toward your target %"
     pre = r.pre_metrics
-    if t.action == "SELL":
-        if t.ticker in c.exclude_tickers:
+    if tr.action == "SELL":
+        if tr.ticker in c.exclude_tickers:
             return "You asked to exclude it"
         cap = c.sector_caps.get(sector)
         if cap is not None and pre.sector_exposures.get(sector, 0) > cap + 1e-9:
             return f"Brings {sector} under your {cap:.0%} cap"
-        if t.weight_before > c.max_single_position_weight + 1e-9:
+        if tr.weight_before > c.max_single_position_weight + 1e-9:
             return f"Trims a position above your {c.max_single_position_weight:.0%} limit"
         if pre.asset_class_exposures.get(asset_class, 0) > c.asset_class_bounds.get(asset_class, (0, 1))[1] + 1e-9:
             return f"Brings {asset_class} under your maximum"
@@ -306,6 +306,16 @@ def price_date_label(md: MarketData) -> str:
         return "Latest daily close"
 
 
+def _max_drift_pp(tickers: list[str], w_cur: np.ndarray, plan: dict | None) -> float:
+    if plan and plan.get("result") and getattr(plan["result"], "trades", None):
+        w_after = np.array(
+            [next((tr.weight_after for tr in plan["result"].trades if tr.ticker == tk), w_cur[i]) for i, tk in enumerate(tickers)],
+            dtype=float,
+        )
+        return float(np.max(np.abs(w_cur - w_after)) * 100.0)
+    return 0.0
+
+
 # ── Caching ──────────────────────────────────────────────────────────────────
 @st.cache_data(ttl=3600, show_spinner="Loading latest index & market prices...")
 def load_md(universe_json: str, offline: bool) -> MarketData:
@@ -328,7 +338,7 @@ def universe_raw() -> str:
     return st.session_state.get("custom_universe") or _base_portfolio_raw()
 
 
-# ── Quiet-Luxury Styling & Desk Overview Strip ───────────────────────────────
+# ── Quiet-Luxury & Desk Strip Styling ────────────────────────────────────────
 def inject_css(large: bool) -> None:
     base_size = "18px" if large else "15px"
     metric_val = "1.7rem" if large else "1.4rem"
@@ -384,7 +394,7 @@ def inject_css(large: bool) -> None:
             border: 1px solid #DADCE0;
             border-radius: 14px;
             padding: 14px 16px;
-            margin: 10px 0 14px 0;
+            margin: 10px 0 12px 0;
           }}
           .desk-cell {{
             background: #FFFFFF;
@@ -409,6 +419,9 @@ def inject_css(large: bool) -> None:
             font-size: 0.78rem;
             color: #5F6368;
             margin-top: 2px;
+          }}
+          @media (max-width: 820px) {{
+            .desk-strip {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
           }}
 
           div[data-testid="stMetric"] {{
@@ -452,9 +465,6 @@ def inject_css(large: bool) -> None:
           .stButton > button[kind="primary"]:hover {{ background: #132A1E; color: #FFFFFF; }}
           section[data-testid="stSidebar"] {{ border-right: 1px solid #E5E2DC; }}
 
-          @media (max-width: 820px) {{
-            .desk-strip {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
-          }}
           @media (max-width: 640px) {{
             .block-container {{ padding: 1.1rem 0.9rem 2rem; }}
             .hero {{ padding: 18px 16px; }}
@@ -790,17 +800,17 @@ def trades_frame(r: RebalanceResult, universe: pd.DataFrame, c: RebalanceConstra
     return pd.DataFrame(
         [
             {
-                "Action": "▼ Sell" if t.action == "SELL" else "▲ Buy",
-                "Ticker": t.ticker,
-                "Amount": t.notional_usd * fx,
-                "≈ Shares": (t.shares if t.shares else t.notional_usd / t.price),
-                "Price": t.price * fx,
-                "Weight before": t.weight_before,
-                "Weight after": t.weight_after,
-                "Why": reason_for(t, r, c, universe.loc[t.ticker, "sector"], universe.loc[t.ticker, "asset_class"]),
-                "Past 2-yr return / yr": hist.get(t.ticker, float("nan")),
+                "Action": "▼ Sell" if tr.action == "SELL" else "▲ Buy",
+                "Ticker": tr.ticker,
+                "Amount": tr.notional_usd * fx,
+                "≈ Shares": (tr.shares if tr.shares else tr.notional_usd / tr.price),
+                "Price": tr.price * fx,
+                "Weight before": tr.weight_before,
+                "Weight after": tr.weight_after,
+                "Why": reason_for(tr, r, c, universe.loc[tr.ticker, "sector"], universe.loc[tr.ticker, "asset_class"]),
+                "Past 2-yr return / yr": hist.get(tr.ticker, float("nan")),
             }
-            for t in r.trades
+            for tr in r.trades
         ]
     )
 
@@ -819,8 +829,8 @@ def show_plan(plan: dict, cfg: Settings, universe: pd.DataFrame, md: MarketData,
     exp_ret = b.annualized_return
     p_pos = prob_above(0.0, exp_ret, b.annualized_volatility)
     p_tgt = prob_above(cfg.target_yoy, exp_ret, b.annualized_volatility)
-    sells = sum(t.notional_usd for t in r.trades if t.action == "SELL")
-    buys = sum(t.notional_usd for t in r.trades if t.action == "BUY")
+    sells = sum(tr.notional_usd for tr in r.trades if tr.action == "SELL")
+    buys = sum(tr.notional_usd for tr in r.trades if tr.action == "BUY")
     cash_left = max(sells - buys, 0.0)
 
     k1, k2, k3, k4 = st.columns(4)
@@ -941,15 +951,15 @@ def show_baseline(md: MarketData, portfolio: Portfolio, w0: np.ndarray, cfg: Set
 
 
 def summary_text(r: RebalanceResult, cfg: Settings) -> str:
-    sells = [t for t in r.trades if t.action == "SELL"]
-    buys = [t for t in r.trades if t.action == "BUY"]
+    sells = [tr for tr in r.trades if tr.action == "SELL"]
+    buys = [tr for tr in r.trades if tr.action == "BUY"]
     if not r.trades:
         return "Your holdings already match your targets, so no trades are needed."
     a, b = r.pre_metrics.annualized_volatility, r.post_metrics.annualized_volatility
     v = r.portfolio_value_usd
     return (
-        f"Sell {money(sum(t.notional_usd for t in sells), cfg.currency)} across {len(sells)} positions and buy "
-        f"{money(sum(t.notional_usd for t in buys), cfg.currency)} across {len(buys)}. "
+        f"Sell {money(sum(tr.notional_usd for tr in sells), cfg.currency)} across {len(sells)} positions and buy "
+        f"{money(sum(tr.notional_usd for tr in buys), cfg.currency)} across {len(buys)}. "
         f"Estimated fees: {money(r.estimated_tc_usd, cfg.currency, cents=True)}. "
         f"Typical yearly swing moves from ±{money(v * a, cfg.currency)} to ±{money(v * b, cfg.currency)}."
     )
@@ -982,3 +992,172 @@ def build_plan(
             else:
                 with st.spinner("1/3 · Understanding your goal..."):
                     parsed = cached_parse(prompt, tuple(sorted(universe["sector"].unique())), tuple(universe.index))
+            merged = parsed.model_dump()
+            if "risk_aversion" not in parsed.model_fields_set:
+                merged["risk_aversion"] = cfg.risk
+            if "transaction_cost_bps" not in parsed.model_fields_set:
+                merged["transaction_cost_bps"] = cfg.tc
+            constraints = RebalanceConstraints(**merged)
+            with st.spinner("2/3 · Solving convex optimization..."):
+                ref = rebalance(portfolio, md, constraints)
+            memo_src = prompt or "(constraints entered manually)"
+
+        result = to_user_scale(ref, total_usd, cfg.tc, fractional)
+        if memo_src is None:
+            memo = summary_text(result, cfg)
+        else:
+            with st.spinner("3/3 · Writing plain-English summary..."):
+                memo = generate_client_memo(result, memo_src)
+
+        post = w0.copy()
+        for t_order in result.trades:
+            post[md.tickers.index(t_order.ticker)] = t_order.weight_after
+
+        st.session_state["plan"] = dict(
+            result=result,
+            memo=memo,
+            constraints=constraints,
+            mode_key=mode_key,
+            w0=w0,
+            w_post=post,
+            tickers=list(md.tickers),
+            sig=plan_signature(cfg, mode_key, w, normalize(targets) if mode_key == "mode_target" else w, total_usd),
+        )
+    except (ConstraintParseError, ValueError) as e:
+        st.session_state.pop("plan", None)
+        st.error(str(e))
+    except RuntimeError as e:
+        st.session_state.pop("plan", None)
+        st.error(str(e))
+        st.info(f"No API key? Switch to **{t('mode_target')}** to run without AI.")
+
+
+def main() -> None:
+    inject_css(st.session_state.get("large_text_toggle", False))
+    cfg, value_slot = sidebar()
+    try:
+        universe, bench = parse_portfolio_json(universe_raw())
+    except ValueError as e:
+        st.error(f"Portfolio file problem: {e}")
+        st.stop()
+
+    st.markdown(
+        f"""
+        <div class="hero">
+          <div class="kicker">{t('hero_kicker')}</div>
+          <h1>{t('hero_title')}</h1>
+          <p>{t('hero_sub')}</p>
+          <div class="meta">{t('hero_meta')}</div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    try:
+        md = load_md(universe_raw(), cfg.offline)
+    except Exception as e:
+        st.error(f"Could not load market prices: {e}")
+        st.stop()
+
+    if md.source == "synthetic":
+        st.warning("**DEMO DATA.** Prices are simulated, not real.")
+    else:
+        st.caption(f"{price_date_label(md)} · Yahoo Finance")
+
+    edited = holdings_step(universe, md, cfg)
+    amounts = clean_amounts(edited["You hold"])
+    targets = clean_amounts(edited["Target %"], 100.0)
+    total_amt = float(amounts.sum())
+    total_usd = total_amt / fx_rate(cfg.currency)
+    value_slot.metric(t("portfolio_val"), money(total_usd, cfg.currency))
+
+    if total_amt < MIN_TOTAL:
+        st.error(f"Enter at least {MIN_TOTAL:,.0f} {cfg.currency} across your holdings or pick a Starter Mix above.")
+        st.stop()
+
+    weights = normalize(amounts)
+    st.session_state["active_weights"] = weights.tolist()
+    st.session_state["active_tickers"] = list(universe.index)
+    st.session_state["active_total_usd"] = total_usd
+
+    ref_pf = reference_portfolio(universe, md, weights, bench)
+    w0_base, _ = current_weights(ref_pf, md)
+    base_m = compute_metrics(w0_base, md, ref_pf)
+    est_ret = float(np.dot(w0_base, md.mu.to_numpy(dtype=float)))
+    typ_swing = float(base_m.annualized_volatility)
+    odds_1y = prob_above(0.0, est_ret, typ_swing)
+    render_desk_overview_strip(
+        est_return_str=f"{est_ret:+.1%}",
+        typ_swing_str=f"±{money(total_usd * typ_swing, cfg.currency)}",
+        profit_odds_str=f"{odds_1y:.0%}",
+        max_drift_pp=_max_drift_pp(list(md.tickers), w0_base, st.session_state.get("plan")),
+    )
+
+    st.session_state.setdefault("fractional", total_usd < 10_000)
+    fractional = st.toggle(t("fractional_lbl"), key="fractional", help="Use exact dollar/fractional amounts vs. whole shares.")
+
+    auto_prompt: str | None = None
+    run = False
+    manual_json = ""
+    with st.container(border=True):
+        st.subheader(t("step2_title"))
+        mode_labels = [t("mode_goal"), t("mode_target")]
+        mode_keys = ["mode_goal", "mode_target"]
+        chosen_mode_label = st.radio("Mode", mode_labels, horizontal=True, key="mode_radio", label_visibility="collapsed")
+        mode_key = mode_keys[mode_labels.index(chosen_mode_label)]
+
+        if mode_key == "mode_goal":
+            cols = st.columns(len(EXAMPLES), gap="medium")
+            for col, (title, full, sub) in zip(cols, EXAMPLES):
+                with col:
+                    if st.button(title, width="stretch", help=sub):
+                        st.session_state["prompt"] = full
+                        auto_prompt = full
+                    st.caption(sub)
+            prompt = st.text_area(
+                "Or write your own goal",
+                key="prompt",
+                height=76,
+                placeholder="Example: Keep US Tech & Growth under 20% and put at least 25% into Bonds",
+            )
+            if cfg.quant and st.checkbox("Skip AI: enter rules as JSON", key="manual"):
+                manual_json = st.text_area("Constraints JSON", height=130, key="manual_json", value=RebalanceConstraints().model_dump_json(indent=2))
+            run = st.button(t("build_plan"), type="primary", width="stretch", disabled=not (prompt.strip() or manual_json))
+        else:
+            prompt = ""
+            t_sum = float(targets.sum())
+            c1, c2 = st.columns([1, 1], vertical_alignment="center")
+            c1.metric("Targets total", f"{t_sum:.1f}%", f"{t_sum - 100:+.1f}% vs 100%" if abs(t_sum - 100) > 0.05 else "Balanced", delta_color="off")
+            if t_sum <= 0:
+                st.error("Enter at least one Target % value in the table above.")
+            elif abs(t_sum - 100) > 0.05:
+                st.warning(f"Targets sum to {t_sum:.1f}%, not 100%. They will be normalized proportionally.")
+                if c2.button("Scale targets to 100%", width="stretch"):
+                    fixed = st.session_state["holdings"].copy()
+                    fixed["You hold"] = amounts
+                    fixed["Target %"] = np.round(targets / t_sum * 100, 1)
+                    st.session_state["holdings"] = fixed
+                    bump_editor()
+                    st.rerun()
+            run = st.button(t("build_plan"), type="primary", width="stretch", disabled=t_sum <= 0)
+
+    if auto_prompt is not None:
+        build_plan(universe, bench, md, cfg, "mode_goal", amounts, targets, total_usd, fractional, auto_prompt, "")
+    elif run:
+        build_plan(universe, bench, md, cfg, mode_key, amounts, targets, total_usd, fractional, prompt, manual_json)
+
+    plan = st.session_state.get("plan")
+    st.markdown("")
+    if plan:
+        if plan["sig"] != plan_signature(cfg, plan["mode_key"], weights, normalize(targets) if plan["mode_key"] == "mode_target" else weights, total_usd):
+            st.warning("Your inputs changed after this plan was generated. Click **Build my plan** to refresh.")
+        show_plan(plan, cfg, universe, md, fractional)
+    else:
+        show_baseline(md, ref_pf, w0_base, cfg, total_usd)
+
+    with st.expander("How it works & FAQ", expanded=False):
+        st.markdown(f"**How it works:** {t('disclaimer_short')}")
+
+
+if __name__ == "__main__":
+    main()
