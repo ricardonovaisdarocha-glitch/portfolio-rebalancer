@@ -1,4 +1,4 @@
-"""Live Market Ticker, Heat Gauge, Fundamentals & Plain-Language Checklist."""
+"""Live Market Ticker, Heat Gauge, Fundamentals & Slide-Over Chart Drawer."""
 from __future__ import annotations
 
 from datetime import datetime
@@ -32,15 +32,20 @@ st.markdown(
         border: 1px solid #E5E2DC;
         border-radius: 14px;
         padding: 16px 18px;
-        margin-bottom: 12px;
+        margin-bottom: 6px;
         box-shadow: 0 2px 6px rgba(17, 17, 17, 0.03);
+        transition: border-color 0.15s ease;
+      }
+      .ticker-card-active {
+        border: 1.5px solid #1B4332;
+        background: #FAFBF9;
       }
       .ticker-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
       .ticker-sym { font-weight: 600; font-size: 1.05rem; color: #111111; }
       .ticker-price { font-size: 1.35rem; font-weight: 600; color: #111111; margin: 2px 0; }
       .chg-up { color: #1B4332; font-weight: 600; font-size: 0.85rem; }
       .chg-dn { color: #9B2226; font-weight: 600; font-size: 0.85rem; }
-      .reason-txt { font-size: 0.8rem; color: #5C5852; margin-top: 8px; line-height: 1.35; }
+      .reason-txt { font-size: 0.8rem; color: #5C5852; margin-top: 8px; line-height: 1.35; min-height: 2.7em; }
 
       .badge {
         padding: 4px 10px; border-radius: 999px; font-size: 0.72rem;
@@ -88,6 +93,7 @@ PULSE_TEXT = {
         "today": "today",
         "as_of": "Updated",
         "active": "active tickers",
+        "open_chart": "Open chart & details",
         "load_err": "Unable to fetch market quotes right now. Please try again shortly.",
         "sma50": "50-Day Avg",
         "sma200": "200-Day Avg",
@@ -114,6 +120,7 @@ PULSE_TEXT = {
         "today": "heute",
         "as_of": "Stand",
         "active": "Titel aktiv",
+        "open_chart": "Chart & Details öffnen",
         "load_err": "Aktuell konnten keine Kursdaten geladen werden. Bitte gleich noch einmal versuchen.",
         "sma50": "50-Tage-Schnitt",
         "sma200": "200-Tage-Schnitt",
@@ -140,6 +147,7 @@ PULSE_TEXT = {
         "today": "aujourd'hui",
         "as_of": "Mise à jour",
         "active": "titres actifs",
+        "open_chart": "Ouvrir graphique & détails",
         "load_err": "Impossible de charger les cours pour le moment. Veuillez réessayer.",
         "sma50": "Moyenne 50 j.",
         "sma200": "Moyenne 200 j.",
@@ -166,6 +174,7 @@ PULSE_TEXT = {
         "today": "hoje",
         "as_of": "Atualizado",
         "active": "ativos monitorados",
+        "open_chart": "Abrir gráfico & detalhes",
         "load_err": "Não foi possível carregar as cotações agora. Tente novamente em instantes.",
         "sma50": "Média 50 dias",
         "sma200": "Média 200 dias",
@@ -293,7 +302,6 @@ def compute_signal(df: pd.DataFrame) -> dict:
 
 
 def build_checklist(ticker: str, info: dict, fund: dict, curr: str) -> tuple[list[tuple[str, str, str, str]], dict[str, str]]:
-    """Returns (rows=[(title, badge_label, badge_css, detail)], verdict_dict)."""
     price = info["price"]
     sma50 = info["sma50"]
     sma200 = info["sma200"]
@@ -305,7 +313,6 @@ def build_checklist(ticker: str, info: dict, fund: dict, curr: str) -> tuple[lis
     lo = fund.get("low_52w")
     is_etf = fund.get("quote_type") == "ETF" or (pe is None and eps is None)
 
-    # 1. Trend & Moving Averages
     if price >= sma50 and price >= sma200:
         r1 = (_pt("chk_1_t"), _pt("chk_pass"), "badge-buy", f"Trading above both 50-day ({curr}{sma50:,.2f}) and 200-day ({curr}{sma200:,.2f}) averages.")
     elif price < sma50 and price < sma200:
@@ -313,7 +320,6 @@ def build_checklist(ticker: str, info: dict, fund: dict, curr: str) -> tuple[lis
     else:
         r1 = (_pt("chk_1_t"), _pt("chk_caution"), "badge-hold", f"Mixed trend between 50-day ({curr}{sma50:,.2f}) and 200-day ({curr}{sma200:,.2f}) averages.")
 
-    # 2. Valuation & Earnings (adapts automatically for ETFs vs Single Stocks)
     if is_etf:
         r2 = (_pt("chk_2_t"), _pt("chk_pass"), "badge-buy", "Diversified fund / ETF — single-company P/E multiples do not apply.")
     elif pe is not None and np.isfinite(pe):
@@ -326,7 +332,6 @@ def build_checklist(ticker: str, info: dict, fund: dict, curr: str) -> tuple[lis
     else:
         r2 = (_pt("chk_2_t"), _pt("chk_caution"), "badge-hold", "Trailing P/E unavailable (unprofitable or missing data).")
 
-    # 3. 52-Week Range Position
     if hi and lo and hi > lo:
         pos_pct = np.clip((price - lo) / (hi - lo), 0.0, 1.0)
         dd_pct = (price - hi) / hi
@@ -339,7 +344,6 @@ def build_checklist(ticker: str, info: dict, fund: dict, curr: str) -> tuple[lis
     else:
         r3 = (_pt("chk_3_t"), _pt("chk_caution"), "badge-hold", "52-week range unavailable.")
 
-    # 4. Volatility & Heat Check
     if heat >= 72 or vol > 0.48:
         r4 = (_pt("chk_4_t"), _pt("chk_flag"), "badge-sell", f"Heat {heat}/100 and {vol:.0%}/yr volatility — size positions conservatively.")
     elif heat >= 58 or vol > 0.30:
@@ -433,10 +437,86 @@ def price_chart(ticker: str, info: dict, horizon: str) -> go.Figure:
     return fig
 
 
+def render_inspector(pick: str, info: dict, key_prefix: str) -> None:
+    """Shared detail view rendered both in the slide-over drawer and the bottom inspector."""
+    curr = "CHF " if pick.endswith(".SW") else ("€" if pick.endswith(".DE") else "$")
+    ctrl_h, ctrl_b = st.columns([1.0, 1.3])
+    with ctrl_h:
+        horizon = st.selectbox(t("horizon_lbl"), list(RANGE_DAYS.keys()), index=1, key=f"{key_prefix}_horizon")
+    with ctrl_b:
+        sample_budget = st.number_input(
+            t("test_budget"),
+            min_value=10.0,
+            max_value=250_000.0,
+            value=100.0,
+            step=10.0,
+            key=f"{key_prefix}_budget",
+        )
+
+    approx_shares = sample_budget / info["price"] if info["price"] > 0 else 0.0
+    fund = fetch_fundamentals(pick)
+
+    with st.container(border=True):
+        st.plotly_chart(price_chart(pick, info, horizon), width="stretch", config={"displayModeBar": False})
+
+    top_l, top_r = st.columns([1.2, 1.8], gap="large")
+    with top_l:
+        with st.container(border=True):
+            st.plotly_chart(sentiment_gauge(info["heat_score"]), width="stretch", config={"displayModeBar": False})
+            st.caption(info["reason"])
+    with top_r:
+        m1, m2, m3 = st.columns(3)
+        m1.metric(t("signal_lbl"), info["signal"])
+        m2.metric(t("cur_price"), f"{curr}{info['price']:,.2f}", f"{info['day_chg']:+.2%}")
+        m3.metric(t("approx_shares"), f"{approx_shares:.2f}", f"{_pt('for_budget')} {curr}{sample_budget:,.0f}", delta_color="off")
+
+        st.markdown("")
+        f1, f2, f3 = st.columns(3)
+        f1.metric(_pt("sma50"), f"{curr}{info['sma50']:,.2f}")
+        f2.metric(_pt("sma200"), f"{curr}{info['sma200']:,.2f}")
+        f3.metric(t("vol_30d"), f"{info['vol_30d']:.1%}", f"RSI {info['rsi']:.0f}", delta_color="off")
+
+    st.markdown("")
+    with st.container(border=True):
+        st.markdown(f"**{t('fund_hdr')}**")
+        fc1, fc2, fc3, fc4, fc5, fc6 = st.columns(6)
+        fc1.markdown(f'<div class="fund-label">Market Cap</div><div class="fund-val">{_fmt_compact(fund["market_cap"], curr)}</div>', unsafe_allow_html=True)
+        fc2.markdown(f'<div class="fund-label">P/E</div><div class="fund-val">{_fmt_compact(fund["pe_ratio"])}</div>', unsafe_allow_html=True)
+        fc3.markdown(f'<div class="fund-label">EPS</div><div class="fund-val">{_fmt_compact(fund["eps"], curr)}</div>', unsafe_allow_html=True)
+        fc4.markdown(f'<div class="fund-label">Div. Yield</div><div class="fund-val">{f"{fund['div_yield']:.2%}" if fund["div_yield"] else "—"}</div>', unsafe_allow_html=True)
+        fc5.markdown(f'<div class="fund-label">52W High</div><div class="fund-val">{f"{curr}{fund['high_52w']:,.2f}" if fund["high_52w"] else "—"}</div>', unsafe_allow_html=True)
+        fc6.markdown(f'<div class="fund-label">52W Low</div><div class="fund-val">{f"{curr}{fund['low_52w']:,.2f}" if fund["low_52w"] else "—"}</div>', unsafe_allow_html=True)
+
+    st.markdown("")
+    chk_rows, verdict = build_checklist(pick, info, fund, curr)
+    with st.container(border=True):
+        st.markdown(f"**{_pt('chk_hdr')} — {pick}**")
+        rows_html = "".join(
+            f'<div class="chk-row"><div><div class="chk-title">{r_t}</div><div class="chk-desc">{r_d}</div></div>'
+            f'<span class="badge {r_css}">{r_b}</span></div>'
+            for r_t, r_b, r_css, r_d in chk_rows
+        )
+        st.markdown(rows_html, unsafe_allow_html=True)
+        st.markdown(
+            f'<div class="verdict-box">'
+            f'<strong>{_pt("v_known")}</strong> {verdict["known"]}<br>'
+            f'<strong>{_pt("v_unknown")}</strong> {verdict["unknown"]}<br>'
+            f'<strong>{_pt("v_next")}</strong> {verdict["next"]}'
+            f'</div>',
+            unsafe_allow_html=True,
+        )
+
+
+@st.dialog("Chart & Asset Inspector", width="large", position="right")
+def open_asset_drawer(pick: str, info: dict) -> None:
+    st.subheader(f"{pick} · {info['signal']} ({info['heat_score']}/100)")
+    render_inspector(pick, info, key_prefix=f"drawer_{pick}")
+
+
 def main() -> None:
     with st.sidebar:
         render_sidebar_header(ROOT_DIR)
-        if st.button(t("reset_watch"), use_container_width=True):
+        if st.button(t("reset_watch"), width="stretch"):
             st.session_state["watchlist"] = DEFAULT_WATCHLIST.copy()
             st.rerun()
 
@@ -469,29 +549,45 @@ def main() -> None:
     with c3:
         auto_refresh = st.toggle(t("auto_refresh"), value=True)
 
+    tickers = st.session_state["watchlist"]
+    data = fetch_ticker_data(tickers)
+    if not data:
+        st.warning(_pt("load_err"))
+        return
+
+    results = {sym: compute_signal(df) for sym, df in data.items()}
+    if st.session_state.get("pulse_pick") not in results:
+        st.session_state["pulse_pick"] = next(iter(results))
+
+    # Open the slide-over chart drawer if triggered by a card button
+    drawer_sym = st.session_state.pop("_open_drawer_ticker", None)
+    if drawer_sym and drawer_sym in results:
+        open_asset_drawer(drawer_sym, results[drawer_sym])
+
     run_interval = 60 if auto_refresh else None
 
     @st.fragment(run_every=run_interval)
     def render_live_board() -> None:
-        tickers = st.session_state["watchlist"]
-        data = fetch_ticker_data(tickers)
-        if not data:
-            st.warning(_pt("load_err"))
-            return
+        live_data = fetch_ticker_data(st.session_state["watchlist"])
+        live_results = {sym: compute_signal(df) for sym, df in live_data.items()} if live_data else results
+        st.caption(f"{_pt('as_of')}: **{datetime.now().strftime('%H:%M:%S')}** · {len(live_results)} {_pt('active')}")
 
-        results = {sym: compute_signal(df) for sym, df in data.items()}
-        st.caption(f"{_pt('as_of')}: **{datetime.now().strftime('%H:%M:%S')}** · {len(results)} {_pt('active')}")
-
-        shown = [(sym, info) for sym, info in results.items() if signal_filter == all_sig_label or info["signal"] == signal_filter]
+        shown = [
+            (sym, info)
+            for sym, info in live_results.items()
+            if signal_filter == all_sig_label or info["signal"] == signal_filter
+        ]
+        active_sym = st.session_state.get("pulse_pick")
         cols = st.columns(3, gap="medium")
         for idx, (sym, info) in enumerate(shown):
             chg_cls = "chg-up" if info["day_chg"] >= 0 else "chg-dn"
             arrow = "▲" if info["day_chg"] >= 0 else "▼"
             curr = "CHF " if sym.endswith(".SW") else ("€" if sym.endswith(".DE") else "$")
+            active_cls = " ticker-card-active" if sym == active_sym else ""
             with cols[idx % 3]:
                 st.markdown(
                     f"""
-                    <div class="ticker-card">
+                    <div class="ticker-card{active_cls}">
                       <div class="ticker-top">
                         <span class="ticker-sym">{sym}</span>
                         <span class="badge {info['css']}">{info['signal']} · {info['heat_score']}/100</span>
@@ -503,80 +599,17 @@ def main() -> None:
                     """,
                     unsafe_allow_html=True,
                 )
-
-        st.divider()
-        st.subheader(t("detail_hdr"))
-        ctrl1, ctrl2, ctrl3 = st.columns([1.8, 1.0, 1.2])
-        with ctrl1:
-            pick = st.selectbox(t("pick_asset"), list(results.keys()))
-        with ctrl2:
-            horizon = st.selectbox(t("horizon_lbl"), list(RANGE_DAYS.keys()), index=1)
-        with ctrl3:
-            sample_budget = st.number_input(
-                t("test_budget"),
-                min_value=10.0,
-                max_value=250_000.0,
-                value=100.0,
-                step=10.0,
-            )
-
-        info = results[pick]
-        curr = "CHF " if pick.endswith(".SW") else ("€" if pick.endswith(".DE") else "$")
-        approx_shares = sample_budget / info["price"] if info["price"] > 0 else 0.0
-        fund = fetch_fundamentals(pick)
-
-        top_l, top_r = st.columns([1.2, 1.8], gap="large")
-        with top_l:
-            with st.container(border=True):
-                st.plotly_chart(sentiment_gauge(info["heat_score"]), use_container_width=True, config={"displayModeBar": False})
-                st.caption(info["reason"])
-        with top_r:
-            m1, m2, m3 = st.columns(3)
-            m1.metric(t("signal_lbl"), info["signal"])
-            m2.metric(t("cur_price"), f"{curr}{info['price']:,.2f}", f"{info['day_chg']:+.2%}")
-            m3.metric(t("approx_shares"), f"{approx_shares:.2f}", f"{_pt('for_budget')} {curr}{sample_budget:,.0f}", delta_color="off")
-
-            st.markdown("")
-            f1, f2, f3 = st.columns(3)
-            f1.metric(_pt("sma50"), f"{curr}{info['sma50']:,.2f}")
-            f2.metric(_pt("sma200"), f"{curr}{info['sma200']:,.2f}")
-            f3.metric(t("vol_30d"), f"{info['vol_30d']:.1%}", f"RSI {info['rsi']:.0f}", delta_color="off")
-
-        st.markdown("")
-        with st.container(border=True):
-            st.markdown(f"**{t('fund_hdr')}**")
-            fc1, fc2, fc3, fc4, fc5, fc6 = st.columns(6)
-            fc1.markdown(f'<div class="fund-label">Market Cap</div><div class="fund-val">{_fmt_compact(fund["market_cap"], curr)}</div>', unsafe_allow_html=True)
-            fc2.markdown(f'<div class="fund-label">P/E</div><div class="fund-val">{_fmt_compact(fund["pe_ratio"])}</div>', unsafe_allow_html=True)
-            fc3.markdown(f'<div class="fund-label">EPS</div><div class="fund-val">{_fmt_compact(fund["eps"], curr)}</div>', unsafe_allow_html=True)
-            fc4.markdown(f'<div class="fund-label">Div. Yield</div><div class="fund-val">{f"{fund['div_yield']:.2%}" if fund["div_yield"] else "—"}</div>', unsafe_allow_html=True)
-            fc5.markdown(f'<div class="fund-label">52W High</div><div class="fund-val">{f"{curr}{fund['high_52w']:,.2f}" if fund["high_52w"] else "—"}</div>', unsafe_allow_html=True)
-            fc6.markdown(f'<div class="fund-label">52W Low</div><div class="fund-val">{f"{curr}{fund['low_52w']:,.2f}" if fund["low_52w"] else "—"}</div>', unsafe_allow_html=True)
-
-        st.markdown("")
-        chk_rows, verdict = build_checklist(pick, info, fund, curr)
-        with st.container(border=True):
-            st.markdown(f"**{_pt('chk_hdr')} — {pick}**")
-            rows_html = "".join(
-                f'<div class="chk-row"><div><div class="chk-title">{r_t}</div><div class="chk-desc">{r_d}</div></div>'
-                f'<span class="badge {r_css}">{r_b}</span></div>'
-                for r_t, r_b, r_css, r_d in chk_rows
-            )
-            st.markdown(rows_html, unsafe_allow_html=True)
-            st.markdown(
-                f'<div class="verdict-box">'
-                f'<strong>{_pt("v_known")}</strong> {verdict["known"]}<br>'
-                f'<strong>{_pt("v_unknown")}</strong> {verdict["unknown"]}<br>'
-                f'<strong>{_pt("v_next")}</strong> {verdict["next"]}'
-                f'</div>',
-                unsafe_allow_html=True,
-            )
-
-        st.markdown("")
-        with st.container(border=True):
-            st.plotly_chart(price_chart(pick, info, horizon), use_container_width=True, config={"displayModeBar": False})
+                if st.button(f"📈 {_pt('open_chart')}", key=f"inspect_{sym}", width="stretch"):
+                    st.session_state["pulse_pick"] = sym
+                    st.session_state["_open_drawer_ticker"] = sym
+                    st.rerun()
 
     render_live_board()
+
+    st.divider()
+    st.subheader(t("detail_hdr"))
+    pick = st.selectbox(t("pick_asset"), list(results.keys()), key="pulse_pick")
+    render_inspector(pick, results[pick], key_prefix="main_inspector")
 
     st.caption(f"**Note:** {t('disclaimer_short')}")
 
