@@ -1,6 +1,7 @@
-"""Live Market Ticker, Heat Gauge & Fundamentals (Google/Robinhood Style)."""
+"""Live Market Ticker, Visible Heat Gauges & Google/Robinhood Chart View."""
 from __future__ import annotations
 
+import json
 from datetime import datetime
 from pathlib import Path
 
@@ -13,7 +14,7 @@ import yfinance as yf
 from src.i18n import get_lang, render_sidebar_header, t
 
 st.set_page_config(
-    page_title="Market Pulse | Heat Gauge & Charts",
+    page_title="Market Pulse | Heat Gauges & Charts",
     page_icon="📈",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -37,7 +38,105 @@ st.markdown(
       .block-container {
         padding-top: 2.2rem;
         padding-bottom: 3rem;
-        max-width: 1200px;
+        max-width: 1240px;
+      }
+
+      .tile-box {
+        background: #FFFFFF;
+        border: 1px solid #DADCE0;
+        border-bottom: none;
+        border-radius: 14px 14px 0 0;
+        padding: 14px 16px 6px 16px;
+      }
+      .tile-box-active {
+        border-color: #1A73E8;
+        background: #F8FAFF;
+      }
+      .tile-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px;
+      }
+      .tile-sym {
+        font-weight: 700;
+        font-size: 1.02rem;
+        color: #1F1F1F;
+      }
+      .tile-price-row {
+        display: flex;
+        align-items: baseline;
+        gap: 8px;
+        margin-top: 4px;
+      }
+      .tile-price {
+        font-size: 1.3rem;
+        font-weight: 600;
+        color: #1F1F1F;
+      }
+      .pill-up {
+        display: inline-flex;
+        align-items: center;
+        background: #E6F4EA;
+        color: #137333;
+        font-weight: 600;
+        font-size: 0.78rem;
+        padding: 2px 8px;
+        border-radius: 999px;
+      }
+      .pill-dn {
+        display: inline-flex;
+        align-items: center;
+        background: #FCE8E6;
+        color: #C5221F;
+        font-weight: 600;
+        font-size: 0.78rem;
+        padding: 2px 8px;
+        border-radius: 999px;
+      }
+      .pill-neu {
+        display: inline-flex;
+        align-items: center;
+        background: #FEF7E0;
+        color: #9A6700;
+        font-weight: 600;
+        font-size: 0.78rem;
+        padding: 2px 8px;
+        border-radius: 999px;
+      }
+      .tile-note {
+        font-size: 0.78rem;
+        color: #5F6368;
+        margin-top: 4px;
+        line-height: 1.35;
+        min-height: 2.6em;
+      }
+
+      /* Gauge wrapper inside card */
+      div[data-testid="stVerticalBlock"] > div:has(> div.gauge-slot) + div {
+        background: #FFFFFF;
+        border-left: 1px solid #DADCE0;
+        border-right: 1px solid #DADCE0;
+        padding: 0 8px;
+        margin-top: -16px;
+        margin-bottom: -16px;
+      }
+
+      /* Attached bottom action bar on each card */
+      div[data-testid="stVerticalBlock"] > div:has(> div.btn-slot) + div button {
+        border-radius: 0 0 14px 14px !important;
+        border: 1px solid #DADCE0 !important;
+        border-top: 1px solid #F1F3F4 !important;
+        background: #F8F9FA !important;
+        color: #1A73E8 !important;
+        font-weight: 600 !important;
+        font-size: 0.82rem !important;
+        padding: 7px 12px !important;
+        margin-bottom: 10px !important;
+      }
+      div[data-testid="stVerticalBlock"] > div:has(> div.btn-slot) + div button:hover {
+        background: #E8F0FE !important;
+        border-color: #1A73E8 !important;
       }
 
       .quote-header {
@@ -63,69 +162,11 @@ st.markdown(
         color: #5F6368;
         margin-left: 4px;
       }
-      .pill-up {
-        display: inline-flex;
-        align-items: center;
-        gap: 4px;
-        background: #E6F4EA;
-        color: #137333;
-        font-weight: 600;
-        font-size: 0.85rem;
-        padding: 4px 10px;
-        border-radius: 999px;
-      }
-      .pill-dn {
-        display: inline-flex;
-        align-items: center;
-        gap: 4px;
-        background: #FCE8E6;
-        color: #C5221F;
-        font-weight: 600;
-        font-size: 0.85rem;
-        padding: 4px 10px;
-        border-radius: 999px;
-      }
-      .pill-neu {
-        display: inline-flex;
-        align-items: center;
-        gap: 4px;
-        background: #FEF7E0;
-        color: #9A6700;
-        font-weight: 600;
-        font-size: 0.85rem;
-        padding: 4px 10px;
-        border-radius: 999px;
-      }
       .quote-sub {
-        font-size: 0.8rem;
+        font-size: 0.82rem;
         color: #5F6368;
         margin-top: 6px;
       }
-
-      /* Make card-styled buttons look clean like Google/Robinhood watchlist tiles */
-      div[data-testid="stVerticalBlock"] > div:has(> div.tile-marker) + div button {
-        width: 100%;
-        text-align: left !important;
-        background: #FFFFFF !important;
-        border: 1px solid #DADCE0 !important;
-        border-radius: 12px !important;
-        padding: 14px 16px !important;
-        min-height: 138px;
-        white-space: normal !important;
-        line-height: 1.35 !important;
-        box-shadow: 0 1px 2px rgba(60, 64, 67, 0.06) !important;
-        transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.12s ease !important;
-      }
-      div[data-testid="stVerticalBlock"] > div:has(> div.tile-marker) + div button:hover {
-        border-color: #1A73E8 !important;
-        box-shadow: 0 4px 12px rgba(26, 115, 232, 0.12) !important;
-        transform: translateY(-1px);
-      }
-      div[data-testid="stVerticalBlock"] > div:has(> div.tile-active) + div button {
-        border: 1.5px solid #1A73E8 !important;
-        background: #F8FAFF !important;
-      }
-
       .fund-label {
         font-size: 0.72rem;
         color: #5F6368;
@@ -168,9 +209,10 @@ st.markdown(
 )
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
-DEFAULT_WATCHLIST = [
-    "VT", "VOO", "QQQ", "CSSMI.SW", "EXS1.DE",
-    "AAPL", "NVDA", "MSFT", "NESN.SW", "GLD",
+DEFAULT_PORTFOLIO = ROOT_DIR / "data" / "default_portfolio.json"
+EXTRA_WATCHLIST = [
+    "VT", "VOO", "QQQ", "URTH", "CSSMI.SW", "EXS1.DE", "EEM", "BND", "GLD",
+    "AAPL", "NVDA", "MSFT", "AMZN", "TSLA", "NESN.SW", "NOVN.SW", "ROG.SW",
 ]
 
 RANGE_DAYS: dict[str, int | None] = {
@@ -186,12 +228,12 @@ PULSE_TEXT = {
         "today": "today",
         "as_of": "Updated",
         "active": "active tickers",
-        "click_hint": "Click any card or heat gauge to open its live chart & breakdown.",
+        "open_chart": "Open chart & checklist",
         "load_err": "Unable to fetch market quotes right now. Please try again shortly.",
         "sma50": "50-day avg",
         "sma200": "200-day avg",
-        "ref_line": "Prev. / start level",
-        "gauge_title": "Heat Gauge · Click to open chart",
+        "ref_line": "Start / prev. level",
+        "gauge_title": "Heat Gauge · 0 Calm → 100 Hot",
         "for_budget": "for",
         "r_hot": "Heat {score}/100 · Vol {vol:.0%}/yr, RSI {rsi:.0f} — hot or volatile.",
         "r_weak": "Below 50 & 200d avg (RSI {rsi:.0f}, Heat {score}/100) — soft trend.",
@@ -213,12 +255,12 @@ PULSE_TEXT = {
         "today": "heute",
         "as_of": "Stand",
         "active": "Titel aktiv",
-        "click_hint": "Klicke auf eine Karte oder das Heat Gauge, um den Chart direkt zu öffnen.",
+        "open_chart": "Chart & Check öffnen",
         "load_err": "Aktuell konnten keine Kursdaten geladen werden. Bitte gleich noch einmal versuchen.",
         "sma50": "50-Tage-Schnitt",
         "sma200": "200-Tage-Schnitt",
         "ref_line": "Start-/Vergleichswert",
-        "gauge_title": "Heat Gauge · Klicken für Chart",
+        "gauge_title": "Heat Gauge · 0 Ruhig → 100 Heiß",
         "for_budget": "für",
         "r_hot": "Hitze {score}/100 · Vola {vol:.0%}/J, RSI {rsi:.0f} — überhitzt oder schwankend.",
         "r_weak": "Unter 50- & 200-Tage-Linie (RSI {rsi:.0f}, Hitze {score}/100) — schwacher Trend.",
@@ -240,12 +282,12 @@ PULSE_TEXT = {
         "today": "aujourd'hui",
         "as_of": "Mise à jour",
         "active": "titres actifs",
-        "click_hint": "Cliquez sur une carte ou sur la jauge pour ouvrir le graphique.",
+        "open_chart": "Ouvrir graphique & check",
         "load_err": "Impossible de charger les cours pour le moment. Veuillez réessayer.",
         "sma50": "Moyenne 50 j.",
         "sma200": "Moyenne 200 j.",
         "ref_line": "Niveau de référence",
-        "gauge_title": "Jauge de Chaleur · Cliquer pour le graphique",
+        "gauge_title": "Jauge de Chaleur · 0 Calme → 100 Chaud",
         "for_budget": "pour",
         "r_hot": "Chaleur {score}/100 · Vol {vol:.0%}/an, RSI {rsi:.0f} — chaud ou volatil.",
         "r_weak": "Sous MM50 & MM200 (RSI {rsi:.0f}, Chaleur {score}/100) — tendance faible.",
@@ -267,12 +309,12 @@ PULSE_TEXT = {
         "today": "hoje",
         "as_of": "Atualizado",
         "active": "ativos monitorados",
-        "click_hint": "Clique em qualquer cartão ou no medidor para abrir o gráfico.",
+        "open_chart": "Abrir gráfico & checklist",
         "load_err": "Não foi possível carregar as cotações agora. Tente novamente em instantes.",
         "sma50": "Média 50 dias",
         "sma200": "Média 200 dias",
         "ref_line": "Nível de referência",
-        "gauge_title": "Medidor de Calor · Clique para abrir o gráfico",
+        "gauge_title": "Medidor de Calor · 0 Calmo → 100 Quente",
         "for_budget": "para",
         "r_hot": "Calor {score}/100 · Vol {vol:.0%}/ano, RSI {rsi:.0f} — quente ou instável.",
         "r_weak": "Abaixo das médias 50d e 200d (RSI {rsi:.0f}, Calor {score}/100) — tendência fraca.",
@@ -296,6 +338,19 @@ PULSE_TEXT = {
 def _pt(key: str) -> str:
     lang = get_lang()
     return PULSE_TEXT.get(lang, PULSE_TEXT["EN"]).get(key, PULSE_TEXT["EN"][key])
+
+
+def _default_universe_tickers() -> list[str]:
+    """Combines all tickers from the active portfolio JSON with the extended watchlist."""
+    from_pf: list[str] = []
+    try:
+        raw = st.session_state.get("custom_universe") or DEFAULT_PORTFOLIO.read_text()
+        data = json.loads(raw)
+        from_pf = [str(p["ticker"]).upper().strip() for p in data.get("positions", []) if p.get("ticker")]
+    except Exception:
+        pass
+    active = [str(t_sym).upper().strip() for t_sym in st.session_state.get("active_tickers", [])]
+    return list(dict.fromkeys(active + from_pf + EXTRA_WATCHLIST))
 
 
 def _ccy_for(sym: str) -> tuple[str, str]:
@@ -375,16 +430,16 @@ def compute_signal(df: pd.DataFrame) -> dict:
     heat_score = int(np.clip(round(0.55 * rsi + 0.45 * min(vol_30d * 130, 100)), 0, 100))
 
     if vol_30d > 0.48 or heat_score >= 72:
-        signal, css, badge_cls = "TRIM / HOT", "badge-sell", "pill-dn"
+        signal, badge_cls = "TRIM / HOT", "pill-dn"
         reason = _pt("r_hot").format(score=heat_score, vol=vol_30d, rsi=rsi)
     elif price < sma50 and price < sma200 and rsi < 42:
-        signal, css, badge_cls = "TRIM / WEAK", "badge-sell", "pill-dn"
+        signal, badge_cls = "TRIM / WEAK", "pill-dn"
         reason = _pt("r_weak").format(score=heat_score, rsi=rsi)
     elif price >= sma50 * 0.985 and 32 <= rsi <= 68 and heat_score <= 58:
-        signal, css, badge_cls = "BUY", "badge-buy", "pill-up"
+        signal, badge_cls = "BUY", "pill-up"
         reason = _pt("r_buy").format(score=heat_score, rsi=rsi)
     else:
-        signal, css, badge_cls = "WATCH", "badge-hold", "pill-neu"
+        signal, badge_cls = "WATCH", "pill-neu"
         reason = _pt("r_watch").format(score=heat_score, rsi=rsi)
 
     return {
@@ -397,7 +452,6 @@ def compute_signal(df: pd.DataFrame) -> dict:
         "vol_30d": vol_30d,
         "heat_score": heat_score,
         "signal": signal,
-        "css": css,
         "badge_cls": badge_cls,
         "reason": reason,
         "series": close,
@@ -462,15 +516,46 @@ def build_checklist(ticker: str, info: dict, fund: dict, curr: str) -> tuple[lis
     return [r1, r2, r3, r4], verdict
 
 
-def sentiment_gauge(score: int) -> go.Figure:
+def mini_heat_gauge(score: int) -> go.Figure:
+    """Compact semicircular Heat Gauge rendered directly inside every watchlist card."""
+    bar_color = "#137333" if score < 35 else ("#E37400" if score < 70 else "#D93025")
     fig = go.Figure(
         go.Indicator(
             mode="gauge+number",
             value=score,
-            number={"suffix": "/100", "font": {"size": 22, "color": "#1F1F1F", "family": "Inter, sans-serif"}},
+            number={"suffix": "/100", "font": {"size": 15, "color": "#1F1F1F", "family": "Inter, sans-serif"}},
+            gauge={
+                "axis": {"range": [0, 100], "tickvals": [0, 50, 100], "tickfont": {"size": 9, "color": "#5F6368"}},
+                "bar": {"color": bar_color, "thickness": 0.30},
+                "bgcolor": "#FFFFFF",
+                "borderwidth": 0,
+                "steps": [
+                    {"range": [0, 35], "color": "#E6F4EA"},
+                    {"range": [35, 70], "color": "#FEF7E0"},
+                    {"range": [70, 100], "color": "#FCE8E6"},
+                ],
+            },
+        )
+    )
+    fig.update_layout(
+        height=105,
+        paper_bgcolor="rgba(0,0,0,0)",
+        margin=dict(t=8, b=2, l=16, r=16),
+        font=dict(family="Inter, sans-serif"),
+    )
+    return fig
+
+
+def sentiment_gauge(score: int) -> go.Figure:
+    bar_color = "#137333" if score < 35 else ("#E37400" if score < 70 else "#D93025")
+    fig = go.Figure(
+        go.Indicator(
+            mode="gauge+number",
+            value=score,
+            number={"suffix": " / 100", "font": {"size": 22, "color": "#1F1F1F", "family": "Inter, sans-serif"}},
             gauge={
                 "axis": {"range": [0, 100], "tickwidth": 1, "tickcolor": "#9AA0A6", "tickfont": {"size": 10}},
-                "bar": {"color": "#1A73E8", "thickness": 0.25},
+                "bar": {"color": bar_color, "thickness": 0.25},
                 "bgcolor": "#FFFFFF",
                 "borderwidth": 0,
                 "steps": [
@@ -497,7 +582,7 @@ def sentiment_gauge(score: int) -> go.Figure:
 
 
 def google_style_chart(ticker: str, info: dict, horizon: str) -> go.Figure:
-    """Google Finance style line chart with tight y-axis scaling and dashed baseline."""
+    """Google Finance / Robinhood style line chart with tight y-axis and valid tonexty fill."""
     days = RANGE_DAYS.get(horizon, 66)
     s = info["series"].tail(days) if days is not None else info["series"]
     start_val = float(s.iloc[0])
@@ -505,23 +590,34 @@ def google_style_chart(ticker: str, info: dict, horizon: str) -> go.Figure:
     is_pos = end_val >= start_val
 
     line_color = "#137333" if is_pos else "#D93025"
-    fill_color = "rgba(19, 115, 51, 0.08)" if is_pos else "rgba(217, 48, 37, 0.08)"
+    fill_color = "rgba(19, 115, 51, 0.10)" if is_pos else "rgba(217, 48, 37, 0.10)"
 
     lo_min = float(min(s.min(), start_val))
     hi_max = float(max(s.max(), start_val))
     pad = max((hi_max - lo_min) * 0.08, 1e-4)
+    floor_y = lo_min - pad
 
     fig = go.Figure()
+    # Invisible baseline trace so fill="tonexty" shades cleanly down to the bottom of the y-window
+    fig.add_trace(
+        go.Scatter(
+            x=s.index,
+            y=[floor_y] * len(s),
+            mode="lines",
+            line=dict(width=0, color="rgba(0,0,0,0)"),
+            showlegend=False,
+            hoverinfo="skip",
+        )
+    )
     fig.add_trace(
         go.Scatter(
             x=s.index,
             y=s.values,
             mode="lines",
             name=ticker,
-            line=dict(color=line_color, width=2.0),
-            fill="tozeroy",
+            line=dict(color=line_color, width=2.2),
+            fill="tonexty",
             fillcolor=fill_color,
-            base=lo_min - pad,
             hovertemplate="%{x|%b %d, %Y}<br><b>%{y:,.2f}</b><extra>" + ticker + "</extra>",
         )
     )
@@ -542,7 +638,7 @@ def google_style_chart(ticker: str, info: dict, horizon: str) -> go.Figure:
                 y=s.rolling(50).mean(),
                 mode="lines",
                 name=_pt("sma50"),
-                line=dict(color="#1A73E8", width=1.25, dash="dash"),
+                line=dict(color="#1A73E8", width=1.3, dash="dash"),
                 hovertemplate=_pt("sma50") + ": %{y:,.2f}<extra></extra>",
             )
         )
@@ -561,7 +657,7 @@ def google_style_chart(ticker: str, info: dict, horizon: str) -> go.Figure:
         ),
         yaxis=dict(
             side="right",
-            range=[lo_min - pad, hi_max + pad],
+            range=[floor_y, hi_max + pad],
             gridcolor="#F1F3F4",
             zeroline=False,
             tickfont=dict(size=11, color="#5F6368"),
@@ -580,7 +676,8 @@ def google_style_chart(ticker: str, info: dict, horizon: str) -> go.Figure:
 
 def render_inspector_body(pick: str, info: dict, key_prefix: str) -> None:
     curr, ccy_code = _ccy_for(pick)
-    days = RANGE_DAYS.get(horizon := st.session_state.get(f"{key_prefix}_range", "3M"), 66)
+    horizon = st.session_state.get(f"{key_prefix}_range", "3M")
+    days = RANGE_DAYS.get(horizon, 66)
     s = info["series"].tail(days) if days is not None else info["series"]
     period_pct = (float(s.iloc[-1]) / float(s.iloc[0]) - 1.0) if len(s) > 1 and float(s.iloc[0]) > 0 else info["day_chg"]
     pill_cls = "pill-up" if period_pct >= 0 else "pill-dn"
@@ -669,14 +766,14 @@ def main() -> None:
     with st.sidebar:
         render_sidebar_header(ROOT_DIR)
         if st.button(t("reset_watch"), width="stretch"):
-            st.session_state["watchlist"] = DEFAULT_WATCHLIST.copy()
+            st.session_state["watchlist"] = _default_universe_tickers()
             st.rerun()
 
     st.title(t("nav_pulse"))
-    st.caption(f"{t('pulse_sub')} {_pt('click_hint')}")
+    st.caption(t("pulse_sub"))
 
     if "watchlist" not in st.session_state:
-        st.session_state["watchlist"] = DEFAULT_WATCHLIST.copy()
+        st.session_state["watchlist"] = _default_universe_tickers()
 
     all_sig_label = t("all_signals")
     c1, c2, c3 = st.columns([2.2, 1.2, 1.0])
@@ -732,17 +829,35 @@ def main() -> None:
         cols = st.columns(3, gap="medium")
         for idx, (sym, info) in enumerate(shown):
             curr, _ = _ccy_for(sym)
+            chg_cls = "pill-up" if info["day_chg"] >= 0 else "pill-dn"
             arrow = "▲" if info["day_chg"] >= 0 else "▼"
-            sign = "+" if info["day_chg"] >= 0 else ""
-            active_cls = "tile-active" if sym == active_sym else ""
-            btn_label = (
-                f"{sym}   ·   {info['signal']} · Heat {info['heat_score']}/100\n"
-                f"{curr}{info['price']:,.2f}   ({arrow} {sign}{info['day_chg']:.2%} {_pt('today')})\n"
-                f"{info['reason']}"
-            )
+            active_cls = " tile-box-active" if sym == active_sym else ""
             with cols[idx % 3]:
-                st.markdown(f'<div class="tile-marker {active_cls}"></div>', unsafe_allow_html=True)
-                if st.button(btn_label, key=f"tile_{sym}"):
+                st.markdown(
+                    f"""
+                    <div class="tile-box{active_cls}">
+                      <div class="tile-head">
+                        <span class="tile-sym">{sym}</span>
+                        <span class="{info['badge_cls']}">{info['signal']}</span>
+                      </div>
+                      <div class="tile-price-row">
+                        <span class="tile-price">{curr}{info['price']:,.2f}</span>
+                        <span class="{chg_cls}">{arrow} {info['day_chg']:+.2%}</span>
+                      </div>
+                      <div class="tile-note">{info['reason']}</div>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+                st.markdown('<div class="gauge-slot"></div>', unsafe_allow_html=True)
+                st.plotly_chart(
+                    mini_heat_gauge(info["heat_score"]),
+                    width="stretch",
+                    config={"displayModeBar": False},
+                    key=f"mini_gauge_{sym}",
+                )
+                st.markdown('<div class="btn-slot"></div>', unsafe_allow_html=True)
+                if st.button(f"📈 {sym} · {_pt('open_chart')}", key=f"tile_{sym}", width="stretch"):
                     st.session_state["pulse_pick"] = sym
                     st.session_state["_open_modal_ticker"] = sym
                     st.rerun()
@@ -758,9 +873,6 @@ def main() -> None:
     with g_col:
         with st.container(border=True):
             st.plotly_chart(sentiment_gauge(info["heat_score"]), width="stretch", config={"displayModeBar": False})
-            if st.button(f"📈 {pick} · {_pt('gauge_title')}", key="gauge_open_btn", width="stretch"):
-                st.session_state["_open_modal_ticker"] = pick
-                st.rerun()
     with d_col:
         render_inspector_body(pick, info, key_prefix="main_inspector")
 
