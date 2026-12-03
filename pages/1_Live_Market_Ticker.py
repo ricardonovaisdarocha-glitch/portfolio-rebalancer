@@ -1,4 +1,4 @@
-"""Live Market Ticker, Fundamentals & Click-to-Open Chart Modal."""
+"""Live Market Ticker, Fundamentals & Persistent Chart Modal."""
 from __future__ import annotations
 
 import json
@@ -112,7 +112,6 @@ st.markdown(
         line-height: 1.38;
       }
 
-      /* Clean compact trigger inside each card */
       div[data-testid="stVerticalBlock"] > div:has(> div.card-open-marker) + div {
         margin-top: -46px;
         margin-bottom: 18px;
@@ -223,6 +222,7 @@ PULSE_TEXT = {
         "as_of": "Updated",
         "active": "active tickers",
         "open_chart": "Chart & info",
+        "close_win": "Close window",
         "load_err": "Unable to fetch market quotes right now. Please try again shortly.",
         "sma50": "50-day avg",
         "sma200": "200-day avg",
@@ -249,6 +249,7 @@ PULSE_TEXT = {
         "as_of": "Stand",
         "active": "Titel aktiv",
         "open_chart": "Chart & Info",
+        "close_win": "Fenster schliessen",
         "load_err": "Aktuell konnten keine Kursdaten geladen werden. Bitte gleich noch einmal versuchen.",
         "sma50": "50-Tage-Schnitt",
         "sma200": "200-Tage-Schnitt",
@@ -275,6 +276,7 @@ PULSE_TEXT = {
         "as_of": "Mise à jour",
         "active": "titres actifs",
         "open_chart": "Graphique & infos",
+        "close_win": "Fermer la fenêtre",
         "load_err": "Impossible de charger les cours pour le moment. Veuillez réessayer.",
         "sma50": "Moyenne 50 j.",
         "sma200": "Moyenne 200 j.",
@@ -301,6 +303,7 @@ PULSE_TEXT = {
         "as_of": "Atualizado",
         "active": "ativos monitorados",
         "open_chart": "Gráfico & infos",
+        "close_win": "Fechar janela",
         "load_err": "Não foi possível carregar as cotações agora. Tente novamente em instantes.",
         "sma50": "Média 50 dias",
         "sma200": "Média 200 dias",
@@ -598,7 +601,9 @@ def google_style_chart(ticker: str, info: dict, horizon: str) -> go.Figure:
 
 def render_inspector_body(pick: str, info: dict, key_prefix: str) -> None:
     curr, ccy_code = _ccy_for(pick)
-    horizon = st.session_state.get(f"{key_prefix}_range", "3M")
+    # Shared range state so switching 1M/3M/6M/1Y/MAX keeps the modal open and syncs cleanly
+    range_key = f"shared_range_{pick}"
+    horizon = st.session_state.get(range_key, "3M")
     days = RANGE_DAYS.get(horizon, 66)
     s = info["series"].tail(days) if days is not None else info["series"]
     period_pct = (float(s.iloc[-1]) / float(s.iloc[0]) - 1.0) if len(s) > 1 and float(s.iloc[0]) > 0 else info["day_chg"]
@@ -624,7 +629,7 @@ def render_inspector_body(pick: str, info: dict, key_prefix: str) -> None:
     for col, r_lbl in zip(r_cols, RANGE_DAYS.keys()):
         is_sel = horizon == r_lbl
         if col.button(r_lbl, key=f"{key_prefix}_btn_{r_lbl}", type="primary" if is_sel else "secondary", width="stretch"):
-            st.session_state[f"{key_prefix}_range"] = r_lbl
+            st.session_state[range_key] = r_lbl
             st.rerun()
 
     with st.container(border=True):
@@ -680,7 +685,11 @@ def render_inspector_body(pick: str, info: dict, key_prefix: str) -> None:
 
 @st.dialog("Chart & Asset View", width="large")
 def open_asset_modal(pick: str, info: dict) -> None:
-    st.caption(f"{pick} · {info['signal']}")
+    top_l, top_r = st.columns([3.0, 1.0], vertical_alignment="center")
+    top_l.caption(f"{pick} · {info['signal']}")
+    if top_r.button(_pt("close_win"), key=f"close_win_{pick}", width="stretch"):
+        st.session_state["pulse_modal_ticker"] = None
+        st.rerun()
     render_inspector_body(pick, info, key_prefix=f"modal_{pick}")
 
 
@@ -730,9 +739,10 @@ def main() -> None:
     if st.session_state.get("pulse_pick") not in results:
         st.session_state["pulse_pick"] = next(iter(results))
 
-    modal_sym = st.session_state.pop("_open_modal_ticker", None)
-    if modal_sym and modal_sym in results:
-        open_asset_modal(modal_sym, results[modal_sym])
+    # Keep pulse_modal_ticker stored across reruns so switching timeframes never closes the dialog
+    active_modal = st.session_state.get("pulse_modal_ticker")
+    if active_modal and active_modal in results:
+        open_asset_modal(active_modal, results[active_modal])
 
     run_interval = 60 if auto_refresh else None
 
@@ -775,7 +785,7 @@ def main() -> None:
                 st.markdown('<div class="card-open-marker"></div>', unsafe_allow_html=True)
                 if st.button(f"↗ {_pt('open_chart')}", key=f"open_{sym}"):
                     st.session_state["pulse_pick"] = sym
-                    st.session_state["_open_modal_ticker"] = sym
+                    st.session_state["pulse_modal_ticker"] = sym
                     st.rerun()
 
     render_live_board()
