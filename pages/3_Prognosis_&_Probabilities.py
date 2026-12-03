@@ -239,12 +239,28 @@ def main() -> None:
         st.error(_prt("sim_err"))
         return
 
-    w_session = st.session_state.get("active_weights")
+   w_session = st.session_state.get("active_weights")
     if w_session is not None and len(w_session) == len(md.tickers):
         w = np.asarray(w_session, dtype=float)
         w = w / w.sum() if w.sum() > 0 else np.full(len(md.tickers), 1.0 / len(md.tickers))
     else:
         w, _ = current_weights(pf, md)
+
+    # ── Paste right here (before compute_metrics) ──
+    plan = st.session_state.get("plan")
+    if plan and plan.get("w_post") is not None and list(plan.get("tickers", [])) == list(md.tickers):
+        use_post = st.toggle(
+            "Simulate Post-Trade Rebalanced Mix (from Portfolio plan)",
+            value=True,
+            key="prog_use_post_plan",
+        )
+        if use_post:
+            w = np.asarray(plan["w_post"], dtype=float)
+    # ──────────────────────────────────────────────
+
+    metrics = compute_metrics(w, md, pf)
+    ann_ret = float(metrics.annualized_return)
+    ann_vol = float(metrics.annualized_volatility)
 
     metrics = compute_metrics(w, md, pf)
     ann_ret = float(metrics.annualized_return)
