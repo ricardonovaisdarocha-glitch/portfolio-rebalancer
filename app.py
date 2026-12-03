@@ -54,35 +54,6 @@ STARTER_PACKS = {
             "EEM": 0.15,
         },
     },
-   STARTER_PACKS = {
-    "Steady Core (Calmer Ride)": {
-        "desc": "More bonds & gold + world/SMI trackers so drops feel milder.",
-        "weights": {
-            "VT": 0.30,
-            "CSSMI.SW": 0.20,
-            "BND": 0.35,
-            "GLD": 0.15,
-        },
-    },
-    "Balanced World & DACH": {
-        "desc": "Broad global + S&P 500 + Swiss SMI + German DAX with a bond cushion.",
-        "weights": {
-            "VT": 0.30,
-            "VOO": 0.25,
-            "CSSMI.SW": 0.15,
-            "EXS1.DE": 0.15,
-            "BND": 0.15,
-        },
-    },
-    "Higher Margin (Growth & Tech)": {
-        "desc": "Tilts toward Nasdaq 100, S&P 500 & Emerging Markets for higher upside—expect bigger swings.",
-        "weights": {
-            "QQQ": 0.30,
-            "VOO": 0.35,
-            "VT": 0.20,
-            "EEM": 0.15,
-        },
-    },
     "Core + Active Stocks": {
         "desc": "60% S&P 500 & World index core paired with high-conviction single stocks.",
         "weights": {
@@ -92,25 +63,6 @@ STARTER_PACKS = {
             "MSFT": 0.10,
             "AAPL": 0.08,
             "NESN.SW": 0.10,
-        },
-    },
-    "Balanced World & DACH": {
-        "desc": "Broad global + S&P 500 + Swiss SMI + German DAX with a bond cushion.",
-        "weights": {
-            "VT": 0.30,
-            "VOO": 0.25,
-            "CSSMI.SW": 0.15,
-            "EXS1.DE": 0.15,
-            "BND": 0.15,
-        },
-    },
-    "Higher Margin (Growth & Tech)": {
-        "desc": "Tilts toward Nasdaq 100, S&P 500 & Emerging Markets for higher upside—expect bigger swings.",
-        "weights": {
-            "QQQ": 0.30,
-            "VOO": 0.35,
-            "VT": 0.20,
-            "EEM": 0.15,
         },
     },
 }
@@ -417,7 +369,7 @@ def inject_css(large: bool) -> None:
             padding: 0;
             color: #FAF9F6 !important;
           }}
-          .hero p {{ margin: 0; max-width: 760px; line-height: 1.5; color: rgba(250, 249, 246, 0.92); }}
+          .hero p {{ margin: 0; max-width: 740px; line-height: 1.5; color: rgba(250, 249, 246, 0.9); }}
           .hero .meta {{ margin-top: 12px; font-size: 0.78rem; color: rgba(250, 249, 246, 0.74); }}
 
           div[data-testid="stMetric"] {{
@@ -683,7 +635,7 @@ def holdings_step(universe: pd.DataFrame, md: MarketData, cfg: Settings) -> pd.D
             bump_editor()
             st.rerun()
 
-        st.markdown("**Quick Index Starter Mixes (Vanguard, SMI, DAX, S&P 500, Nasdaq 100):**")
+        st.markdown("**Quick Index & Hybrid Starter Mixes (Vanguard, SMI, DAX, S&P 500, Nasdaq 100 + Stocks):**")
         p_cols = st.columns(len(STARTER_PACKS), gap="medium")
         for col, (p_name, p_info) in zip(p_cols, STARTER_PACKS.items()):
             with col:
@@ -696,7 +648,7 @@ def holdings_step(universe: pd.DataFrame, md: MarketData, cfg: Settings) -> pd.D
                 st.caption(p_info["desc"])
 
         st.caption(
-            f"Enter how much you currently hold in **{cfg.currency}** (including index ETFs like VT, VOO, QQQ, CSSMI.SW, EXS1.DE). "
+            f"Enter how much you currently hold in **{cfg.currency}** (index ETFs like VT, VOO, QQQ, CSSMI.SW, EXS1.DE or single stocks). "
             "In **Use my own target %** mode, edit the **Target %** column directly."
         )
         return st.data_editor(
@@ -904,7 +856,7 @@ def show_plan(plan: dict, cfg: Settings, universe: pd.DataFrame, md: MarketData,
 
 def show_baseline(md: MarketData, portfolio: Portfolio, w0: np.ndarray, cfg: Settings, v_usd: float) -> None:
     m = compute_metrics(w0, md, portfolio)
-    st.subheader("Your index mix today — Return vs. Swing Tradeoff")
+    st.subheader("Your mix today — Return vs. Swing Tradeoff")
     k1, k2, k3, k4 = st.columns(4)
     k1.metric("Model est. yearly return", f"{m.annualized_return:+.1%}", "Higher upside vs. risk", delta_color="off")
     k2.metric("Typical yearly swing", f"±{money(v_usd * m.annualized_volatility, cfg.currency)}", f"{m.annualized_volatility:.1%} volatility", delta_color="off")
@@ -1012,10 +964,10 @@ def main() -> None:
     st.markdown(
         """
         <div class="hero">
-          <div class="kicker">Index & Portfolio Rebalancer · Vanguard, SMI, DAX, S&P 500 & Nasdaq</div>
-          <h1>Start with simple index funds — and see how higher margin trades off against risk</h1>
-          <p><strong>1.</strong> Pick an index starter mix or type what you hold. <strong>2.</strong> Choose a goal or set target %. <strong>3.</strong> See exact Buy/Sell moves, risk swings, and 1-to-10-year probability ranges.</p>
-          <div class="meta">Deterministic convex solver · Long-only (no shorting) · Historical index data</div>
+          <div class="kicker">Index & Portfolio Rebalancer · Vanguard, SMI, DAX, S&P 500, Nasdaq & Stocks</div>
+          <h1>Start with index funds or active stocks — and see how higher margin trades off against risk</h1>
+          <p><strong>1.</strong> Pick a starter mix or type what you hold. <strong>2.</strong> Choose a goal or set target %. <strong>3.</strong> See exact Buy/Sell moves, risk swings, and 1-to-15-year probability ranges.</p>
+          <div class="meta">Deterministic convex solver · Long-only (no shorting) · Historical market data</div>
         </div>
         """,
         unsafe_allow_html=True,
@@ -1040,7 +992,7 @@ def main() -> None:
     value_slot.metric("Portfolio Value", money(total_usd, cfg.currency))
 
     if total_amt < MIN_TOTAL:
-        st.error(f"Enter at least {MIN_TOTAL:,.0f} {cfg.currency} across your holdings or pick an Index Starter above.")
+        st.error(f"Enter at least {MIN_TOTAL:,.0f} {cfg.currency} across your holdings or pick a Starter Mix above.")
         st.stop()
 
     weights = normalize(amounts)
@@ -1110,7 +1062,7 @@ def main() -> None:
 
     with st.expander("How it works & FAQ", expanded=False):
         st.markdown(
-            "**How it works:** Pick a familiar index mix (like Vanguard World/S&P 500, Nasdaq 100, Swiss SMI, or German DAX), "
+            "**How it works:** Pick a starter mix (index funds, active stocks, or both), "
             "describe a rule in plain English or set target %, and see exact trades plus historical risk/return estimates. "
             "**Disclaimer:** Educational tool only—not financial, tax, or investment advice."
         )
