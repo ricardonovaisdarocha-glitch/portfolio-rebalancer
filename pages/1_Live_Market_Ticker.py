@@ -257,11 +257,13 @@ def price_chart(ticker: str, info: dict, horizon: str) -> go.Figure:
 
 
 def main() -> None:
-    with st.sidebar:
+   with st.sidebar:
         st.page_link("app.py", label="Portfolio", icon=":material/account_balance:")
         st.page_link("pages/1_Live_Market_Ticker.py", label="Market Pulse", icon=":material/show_chart:")
         if (ROOT_DIR / "pages" / "2_Market_News.py").exists():
             st.page_link("pages/2_Market_News.py", label="Market News", icon=":material/newspaper:")
+        if (ROOT_DIR / "pages" / "3_Prognosis_&_Probabilities.py").exists():
+            st.page_link("pages/3_Prognosis_&_Probabilities.py", label="Prognosis & Odds", icon=":material/trending_up:")
         st.divider()
         if st.button("Watchlist zurücksetzen", use_container_width=True):
             st.session_state["watchlist"] = DEFAULT_WATCHLIST.copy()
