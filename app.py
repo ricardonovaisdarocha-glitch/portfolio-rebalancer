@@ -94,11 +94,6 @@ STARTER_PACKS = {
             "NESN.SW": 0.10,
         },
     },
-}
-    },
-}
-        },
-    },
     "Balanced World & DACH": {
         "desc": "Broad global + S&P 500 + Swiss SMI + German DAX with a bond cushion.",
         "weights": {
