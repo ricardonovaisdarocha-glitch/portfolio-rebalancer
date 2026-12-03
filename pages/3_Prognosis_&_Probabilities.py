@@ -39,6 +39,7 @@ PROG_TEXT = {
         "contrib_lbl": "Total contributions",
         "assump_note": "Based on your active portfolio mix ({ret:+.1%}/yr expected return, {vol:.1%}/yr volatility · {src}).",
         "sim_err": "Unable to load portfolio market statistics right now.",
+        "post_toggle": "Simulate Post-Trade Rebalanced Mix (from Portfolio plan)",
     },
     "DE": {
         "years": "J.",
@@ -50,6 +51,7 @@ PROG_TEXT = {
         "contrib_lbl": "Eingezahltes Kapital",
         "assump_note": "Auf Basis deines aktiven Mixes ({ret:+.1%}/J. erwartete Rendite, {vol:.1%}/J. Schwankung · {src}).",
         "sim_err": "Portfoliodaten konnten gerade nicht geladen werden.",
+        "post_toggle": "Rebalancierten Mix nach Plan simulieren (aus Portfolio)",
     },
     "FR": {
         "years": "ans",
@@ -61,6 +63,7 @@ PROG_TEXT = {
         "contrib_lbl": "Apports cumulés",
         "assump_note": "Basé sur votre mix actif ({ret:+.1%}/an rendement attendu, {vol:.1%}/an volatilité · {src}).",
         "sim_err": "Impossible de charger les statistiques du portefeuille.",
+        "post_toggle": "Simuler le mix rééquilibré après plan (depuis Portefeuille)",
     },
     "PT": {
         "years": "anos",
@@ -72,6 +75,7 @@ PROG_TEXT = {
         "contrib_lbl": "Aportes acumulados",
         "assump_note": "Com base no seu mix ativo ({ret:+.1%}/ano retorno esperado, {vol:.1%}/ano volatilidade · {src}).",
         "sim_err": "Não foi possível carregar as estatísticas do portfólio agora.",
+        "post_toggle": "Simular mix pós-rebalanceamento (do plano do Portfólio)",
     },
 }
 
@@ -239,28 +243,20 @@ def main() -> None:
         st.error(_prt("sim_err"))
         return
 
-   w_session = st.session_state.get("active_weights")
+    w_session = st.session_state.get("active_weights")
     if w_session is not None and len(w_session) == len(md.tickers):
         w = np.asarray(w_session, dtype=float)
         w = w / w.sum() if w.sum() > 0 else np.full(len(md.tickers), 1.0 / len(md.tickers))
     else:
         w, _ = current_weights(pf, md)
 
-    # ── Paste right here (before compute_metrics) ──
     plan = st.session_state.get("plan")
     if plan and plan.get("w_post") is not None and list(plan.get("tickers", [])) == list(md.tickers):
-        use_post = st.toggle(
-            "Simulate Post-Trade Rebalanced Mix (from Portfolio plan)",
-            value=True,
-            key="prog_use_post_plan",
-        )
+        use_post = st.toggle(_prt("post_toggle"), value=True, key="prog_use_post_plan")
         if use_post:
-            w = np.asarray(plan["w_post"], dtype=float)
-    # ──────────────────────────────────────────────
-
-    metrics = compute_metrics(w, md, pf)
-    ann_ret = float(metrics.annualized_return)
-    ann_vol = float(metrics.annualized_volatility)
+            w_post = np.asarray(plan["w_post"], dtype=float)
+            if w_post.sum() > 0:
+                w = w_post / w_post.sum()
 
     metrics = compute_metrics(w, md, pf)
     ann_ret = float(metrics.annualized_return)
@@ -270,8 +266,20 @@ def main() -> None:
     with st.container(border=True):
         st.subheader(t("prog_assump"))
         c1, c2, c3, c4 = st.columns(4)
-        start_bal = c1.number_input(f"{t('start_bal')} ({ccy})", min_value=0.0, max_value=50_000_000.0, value=max(default_start, 100.0), step=250.0)
-        monthly_add = c2.number_input(f"{t('monthly_add')} ({ccy})", min_value=0.0, max_value=500_000.0, value=250.0, step=50.0)
+        start_bal = c1.number_input(
+            f"{t('start_bal')} ({ccy})",
+            min_value=0.0,
+            max_value=50_000_000.0,
+            value=max(default_start, 100.0),
+            step=250.0,
+        )
+        monthly_add = c2.number_input(
+            f"{t('monthly_add')} ({ccy})",
+            min_value=0.0,
+            max_value=500_000.0,
+            value=250.0,
+            step=50.0,
+        )
         years = c3.slider(t("horizon_yrs"), min_value=1, max_value=15, value=7)
         goal_cagr = c4.slider(t("goal_cagr"), min_value=2.0, max_value=20.0, value=8.0, step=0.5) / 100.0
 
@@ -281,7 +289,6 @@ def main() -> None:
     p10_end, p50_end, p90_end = np.percentile(end_vals, [10, 50, 90])
     odds_beat = float(np.mean(end_vals > total_put_in))
 
-    # Goal target: compound start balance + monthly additions at goal_cagr
     r_m = (1.0 + goal_cagr) ** (1.0 / 12.0) - 1.0
     m_tot = years * 12
     goal_target = start_bal * ((1.0 + r_m) ** m_tot) + (
