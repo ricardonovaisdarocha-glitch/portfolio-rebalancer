@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
+import yfinance as yf
 
 from src.data import MarketData, Portfolio, load_market_data, synthetic_market_data
 from src.i18n import get_lang, render_sidebar_header
@@ -18,7 +19,7 @@ from src.page_text import PAGE_TEXT
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_PORTFOLIO = ROOT / "data" / "default_portfolio.json"
-FX_FROM_USD = {"USD": 1.0, "CHF": 0.88, "EUR": 0.92}
+FALLBACK_FX = {"USD": 1.0, "CHF": 0.88, "EUR": 0.92}
 CURRENCY_PREFIX = {"USD": "$", "CHF": "CHF ", "EUR": "€"}
 PRIMARY, PRIMARY_HOVER = "#1B4332", "#2D6A4F"
 INK, INK_MUTED, LINE = "#111111", "#5E5E5A", "#E3DFD6"
@@ -61,6 +62,30 @@ def tx(key: str) -> str:
     return PAGE_TEXT.get(get_lang(), PAGE_TEXT["EN"]).get(key, PAGE_TEXT["EN"].get(key, key))
 
 
+@st.cache_data(ttl=900, show_spinner=False)
+def live_fx_rates() -> dict[str, float]:
+    """Fetch latest USD->CHF and USD->EUR rates via Yahoo Finance with safe fallback."""
+    rates = dict(FALLBACK_FX)
+    try:
+        raw = yf.download(["USDCHF=X", "EURUSD=X"], period="5d", interval="1d", progress=False)["Close"]
+        if "USDCHF=X" in raw:
+            chf_s = raw["USDCHF=X"].dropna()
+            if not chf_s.empty and float(chf_s.iloc[-1]) > 0:
+                rates["CHF"] = round(float(chf_s.iloc[-1]), 4)
+        if "EURUSD=X" in raw:
+            eur_s = raw["EURUSD=X"].dropna()
+            if not eur_s.empty and float(eur_s.iloc[-1]) > 0:
+                rates["EUR"] = round(1.0 / float(eur_s.iloc[-1]), 4)
+    except Exception:
+        pass
+    return rates
+
+
+def get_fx_rate(ccy: str, use_live: bool = True) -> float:
+    table = live_fx_rates() if use_live else FALLBACK_FX
+    return table.get(ccy, FALLBACK_FX.get(ccy, 1.0))
+
+
 @dataclass
 class Ctx:
     portfolio: Portfolio
@@ -75,6 +100,7 @@ class Ctx:
     total_usd: float
     currency: str
     fx: float
+    live_fx: bool
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
@@ -97,16 +123,19 @@ def setup(title_key: str, icon: str) -> bool:
     ss = st.session_state
     with st.sidebar:
         render_sidebar_header(ROOT)
-        default = bool(ss.get("offline", ss.get("_offline_keep", False)))
-        offline = st.checkbox(tx("pg_offline"), value=default, key="pg_offline_box")
+        default_off = bool(ss.get("offline", ss.get("_offline_keep", False)))
+        offline = st.checkbox(tx("pg_offline"), value=default_off, key="pg_offline_box")
+        default_fx = bool(ss.get("use_live_fx", True))
+        use_live_fx = st.checkbox("Live FX (USD/CHF/EUR)", value=default_fx, key="pg_live_fx_box")
     ss["_offline_keep"] = offline
+    ss["use_live_fx"] = use_live_fx
     if "currency" in ss:
         ss["_currency_keep"] = ss["currency"]
     return offline
 
 
 def context(offline: bool) -> Ctx | None:
-    """Market data plus the portfolio the user is working with. None (after showing a message) if data can't load."""
+    """Market data plus the portfolio the user is working with."""
     ss = st.session_state
     raw = ss.get("custom_universe") or DEFAULT_PORTFOLIO.read_text()
     try:
@@ -127,6 +156,8 @@ def context(offline: bool) -> Ctx | None:
             w = cand / cand.sum()
     total = float(ss.get("active_total_usd", raw_total))
     ccy = ss.get("currency", ss.get("_currency_keep", "USD"))
+    use_live = bool(ss.get("use_live_fx", True)) and not offline
+    fx = get_fx_rate(ccy, use_live=use_live)
     pos = pf.positions.loc[md.tickers]
     return Ctx(
         pf,
@@ -140,7 +171,8 @@ def context(offline: bool) -> Ctx | None:
         w,
         max(total, 0.0),
         ccy,
-        FX_FROM_USD.get(ccy, 1.0),
+        fx,
+        use_live,
     )
 
 
@@ -157,8 +189,9 @@ def footer() -> None:
     st.caption(tx("pg_disclaimer"))
 
 
-def money(usd: float, ccy: str, cents: bool = False) -> str:
-    v = usd * FX_FROM_USD.get(ccy, 1.0)
+def money(usd: float, ccy: str, cents: bool = False, fx_override: float | None = None) -> str:
+    rate = fx_override if fx_override is not None else get_fx_rate(ccy, use_live=bool(st.session_state.get("use_live_fx", True)))
+    v = usd * rate
     p = CURRENCY_PREFIX.get(ccy, "$")
     sign = "-" if v < 0 else ""
     v = abs(v)
@@ -170,7 +203,6 @@ def pct(x: float, signed: bool = False, digits: int = 1) -> str:
 
 
 def bars(title: str, labels: list[str], series: list[tuple[str, list[float], str]], pct_axis: bool = True) -> go.Figure:
-    """Horizontal grouped bars (long labels stay readable on phones)."""
     fig = go.Figure()
     for name, vals, color in series:
         fig.add_bar(
