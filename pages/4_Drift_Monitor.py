@@ -23,7 +23,6 @@ def main() -> None:
     if app_targets is None:
         st.caption(tx("drift_no_targets"))
 
-    # Editable targets. The input frame only changes when the source targets change, so edits survive reruns.
     sig = (tuple(ctx.tickers), tuple(np.round(base, 4)))
     if ss.get("_drift_sig") != sig:
         ss["_drift_sig"] = sig
@@ -38,9 +37,7 @@ def main() -> None:
             width="stretch",
             disabled=["Ticker"],
             column_config={
-                "Target %": st.column_config.NumberColumn(
-                    "Target %", min_value=0.0, max_value=100.0, step=0.5, format="%.1f"
-                )
+                "Target %": st.column_config.NumberColumn("Target %", min_value=0.0, max_value=100.0, step=0.5, format="%.1f")
             },
         )
     w_tgt = pt.normalize(pd.to_numeric(edited["Target %"], errors="coerce").to_numpy(dtype=float))
@@ -58,16 +55,12 @@ def main() -> None:
 
     df = pt.drift_table(ctx.tickers, ctx.names, w_cur, w_tgt, threshold, ctx.total_usd)
     n_out = int((df["status"] != "ok").sum())
+    turnover = pt.restore_turnover(w_cur, w_tgt)
     k1, k2, k3, k4 = st.columns(4)
     k1.metric(tx("drift_max"), f"{df['drift_pp'].abs().max():.1f} pp")
     k2.metric(tx("drift_out"), f"{n_out} / {len(df)}")
     k3.metric(tx("drift_status"), tx("drift_yes") if n_out else tx("drift_no"))
-    k4.metric(
-        tx("drift_turnover"),
-        pct(pt.restore_turnover(w_cur, w_tgt)),
-        f"{money(ctx.total_usd * pt.restore_turnover(w_cur, w_tgt), ctx.currency)}",
-        delta_color="off",
-    )
+    k4.metric(tx("drift_turnover"), pct(turnover), f"{money(ctx.total_usd * turnover, ctx.currency)}", delta_color="off")
 
     order = np.argsort(-np.maximum(w_cur, w_tgt))
     keep = [i for i in order if max(w_cur[i], w_tgt[i]) > 5e-4]
@@ -82,11 +75,7 @@ def main() -> None:
         )
     )
 
-    badge = {
-        "over": f"▲ {tx('drift_over')}",
-        "under": f"▼ {tx('drift_under')}",
-        "ok": f"• {tx('drift_ok')}",
-    }
+    badge = {"over": f"▲ {tx('drift_over')}", "under": f"▼ {tx('drift_under')}", "ok": f"• {tx('drift_ok')}"}
     view = pd.DataFrame(
         {
             tx("pg_holding"): df["ticker"],
