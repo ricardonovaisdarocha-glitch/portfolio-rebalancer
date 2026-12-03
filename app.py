@@ -54,6 +54,70 @@ STARTER_PACKS = {
             "EEM": 0.15,
         },
     },
+   STARTER_PACKS = {
+    "Steady Core (Calmer Ride)": {
+        "desc": "More bonds & gold + world/SMI trackers so drops feel milder.",
+        "weights": {
+            "VT": 0.30,
+            "CSSMI.SW": 0.20,
+            "BND": 0.35,
+            "GLD": 0.15,
+        },
+    },
+    "Balanced World & DACH": {
+        "desc": "Broad global + S&P 500 + Swiss SMI + German DAX with a bond cushion.",
+        "weights": {
+            "VT": 0.30,
+            "VOO": 0.25,
+            "CSSMI.SW": 0.15,
+            "EXS1.DE": 0.15,
+            "BND": 0.15,
+        },
+    },
+    "Higher Margin (Growth & Tech)": {
+        "desc": "Tilts toward Nasdaq 100, S&P 500 & Emerging Markets for higher upside—expect bigger swings.",
+        "weights": {
+            "QQQ": 0.30,
+            "VOO": 0.35,
+            "VT": 0.20,
+            "EEM": 0.15,
+        },
+    },
+    "Core + Active Stocks": {
+        "desc": "60% S&P 500 & World index core paired with high-conviction single stocks.",
+        "weights": {
+            "VOO": 0.35,
+            "VT": 0.25,
+            "NVDA": 0.12,
+            "MSFT": 0.10,
+            "AAPL": 0.08,
+            "NESN.SW": 0.10,
+        },
+    },
+}
+    },
+}
+        },
+    },
+    "Balanced World & DACH": {
+        "desc": "Broad global + S&P 500 + Swiss SMI + German DAX with a bond cushion.",
+        "weights": {
+            "VT": 0.30,
+            "VOO": 0.25,
+            "CSSMI.SW": 0.15,
+            "EXS1.DE": 0.15,
+            "BND": 0.15,
+        },
+    },
+    "Higher Margin (Growth & Tech)": {
+        "desc": "Tilts toward Nasdaq 100, S&P 500 & Emerging Markets for higher upside—expect bigger swings.",
+        "weights": {
+            "QQQ": 0.30,
+            "VOO": 0.35,
+            "VT": 0.20,
+            "EEM": 0.15,
+        },
+    },
 }
 
 EXAMPLES = [
