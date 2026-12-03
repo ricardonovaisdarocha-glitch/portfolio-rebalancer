@@ -12,6 +12,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from src.data import MarketData, Portfolio, load_market_data, synthetic_market_data
+from src.i18n import render_sidebar_header, t
 from src.llm import ConstraintParseError, generate_client_memo, parse_constraints, relaxation_suggestions
 from src.optimizer import compute_metrics, current_weights, rebalance, transaction_cost_usd
 from src.schemas import RebalanceConstraints, RebalanceResult, TradeOrder
@@ -25,38 +26,42 @@ st.set_page_config(
     menu_items={"About": "Educational index & portfolio rebalancing tool — not financial advice."},
 )
 
-STARTER_PACKS = {
-    "Steady Core (Calmer Ride)": {
-        "desc": "More bonds & gold + world/SMI trackers so drops feel milder.",
-        "weights": {
+STARTER_PACK_KEYS = [
+    (
+        "pack_steady",
+        "pack_steady_desc",
+        {
             "VT": 0.30,
             "CSSMI.SW": 0.20,
             "BND": 0.35,
             "GLD": 0.15,
         },
-    },
-    "Balanced World & DACH": {
-        "desc": "Broad global + S&P 500 + Swiss SMI + German DAX with a bond cushion.",
-        "weights": {
+    ),
+    (
+        "pack_balanced",
+        "pack_balanced_desc",
+        {
             "VT": 0.30,
             "VOO": 0.25,
             "CSSMI.SW": 0.15,
             "EXS1.DE": 0.15,
             "BND": 0.15,
         },
-    },
-    "Higher Margin (Growth & Tech)": {
-        "desc": "Tilts toward Nasdaq 100, S&P 500 & Emerging Markets for higher upside—expect bigger swings.",
-        "weights": {
+    ),
+    (
+        "pack_growth",
+        "pack_growth_desc",
+        {
             "QQQ": 0.30,
             "VOO": 0.35,
             "VT": 0.20,
             "EEM": 0.15,
         },
-    },
-    "Core + Active Stocks": {
-        "desc": "60% S&P 500 & World index core paired with high-conviction single stocks.",
-        "weights": {
+    ),
+    (
+        "pack_hybrid",
+        "pack_hybrid_desc",
+        {
             "VOO": 0.35,
             "VT": 0.25,
             "NVDA": 0.12,
@@ -64,8 +69,8 @@ STARTER_PACKS = {
             "AAPL": 0.08,
             "NESN.SW": 0.10,
         },
-    },
-}
+    ),
+]
 
 EXAMPLES = [
     (
@@ -85,7 +90,6 @@ EXAMPLES = [
     ),
 ]
 
-MODE_GOAL, MODE_TARGET = "Describe my goal", "Use my own target %"
 FX_FROM_USD = {"USD": 1.0, "CHF": 0.88, "EUR": 0.92}
 CURRENCY_PREFIX = {"USD": "$", "CHF": "CHF ", "EUR": "€"}
 DEMO_AMOUNTS = [500.0, 2_500.0, 10_000.0, 25_000.0, 100_000.0]
@@ -103,7 +107,7 @@ MIN_TOTAL = 10.0
 DUST_WEIGHT = 1e-3
 REQUIRED_COLUMNS = ["ticker", "name", "asset_class", "sector", "shares"]
 OBSIDIAN, FOREST, MUTED = "#1D1D1F", "#1B4332", "#8C8577"
-BASE_DIR = Path(__file__).parent
+BASE_DIR = Path(__file__).resolve().parent
 DEFAULT_PORTFOLIO = BASE_DIR / "data" / "default_portfolio.json"
 
 
@@ -267,16 +271,16 @@ def prob_above(target: float, exp_return: float, vol: float) -> float:
     return 0.5 * (1.0 - math.erf((target - exp_return) / (vol * math.sqrt(2.0))))
 
 
-def plan_signature(cfg: Settings, mode: str, weights: np.ndarray, targets: np.ndarray, total: float) -> tuple:
+def plan_signature(cfg: Settings, mode_key: str, weights: np.ndarray, targets: np.ndarray, total: float) -> tuple:
     rnd = lambda a: tuple(np.round(a, 5))  # noqa: E731
     return (
         cfg.offline,
         round(cfg.risk, 4),
         round(cfg.tc, 4),
         cfg.currency,
-        mode,
+        mode_key,
         rnd(weights),
-        rnd(targets) if mode == MODE_TARGET else (),
+        rnd(targets) if mode_key == "mode_target" else (),
         round(total, 2),
     )
 
@@ -474,32 +478,21 @@ def allocation_figure(tickers: list[str], w_before: np.ndarray, w_after: np.ndar
 
 
 # ── Sidebar & Holdings Editor ────────────────────────────────────────────────
-def _render_nav() -> None:
-    st.page_link("app.py", label="Portfolio", icon=":material/account_balance:")
-    if (BASE_DIR / "pages" / "1_Live_Market_Ticker.py").exists():
-        st.page_link("pages/1_Live_Market_Ticker.py", label="Market Pulse", icon=":material/show_chart:")
-    if (BASE_DIR / "pages" / "2_Market_News.py").exists():
-        st.page_link("pages/2_Market_News.py", label="Market News", icon=":material/newspaper:")
-    if (BASE_DIR / "pages" / "3_Prognosis_&_Probabilities.py").exists():
-        st.page_link("pages/3_Prognosis_&_Probabilities.py", label="Prognosis & Odds", icon=":material/trending_up:")
-    st.divider()
-
-
 def sidebar() -> tuple[Settings, "st.delta_generator.DeltaGenerator"]:
     with st.sidebar:
-        _render_nav()
+        render_sidebar_header(BASE_DIR)
 
-        st.markdown("### Settings")
+        st.markdown(f"### {t('settings_hdr')}")
         value_slot = st.empty()
         currency = st.selectbox(
-            "Display currency",
+            t("display_ccy"),
             list(FX_FROM_USD),
             key="currency",
             help="Amounts are displayed in this currency (illustrative fixed FX; underlying quotes are USD).",
         )
         target_yoy = (
             st.slider(
-                "Target yearly growth (%)",
+                t("target_yoy"),
                 2.0,
                 25.0,
                 10.0,
@@ -509,7 +502,7 @@ def sidebar() -> tuple[Settings, "st.delta_generator.DeltaGenerator"]:
             / 100.0
         )
         risk = st.slider(
-            "Calmness dial (risk aversion)",
+            t("calmness_dial"),
             0.1,
             20.0,
             1.0,
@@ -518,7 +511,7 @@ def sidebar() -> tuple[Settings, "st.delta_generator.DeltaGenerator"]:
             help="1.0 = balanced. Higher values penalize price swings more strongly.",
         )
         tc = st.number_input(
-            "Broker fee per trade (bps)",
+            t("broker_fee"),
             0.0,
             200.0,
             10.0,
@@ -526,12 +519,12 @@ def sidebar() -> tuple[Settings, "st.delta_generator.DeltaGenerator"]:
             key="tc",
             help="10 bps = 0.10% estimated fee per buy or sell trade.",
         )
-        st.toggle("Quant mode", key="quant_mode_toggle", help="Show Sharpe ratio, VaR/CVaR, tracking error, and JSON rules.")
-        st.toggle("Large text", key="large_text_toggle", help="Increase text size for easier reading.")
+        st.toggle(t("quant_mode"), key="quant_mode_toggle", help="Show Sharpe ratio, VaR/CVaR, tracking error, and JSON rules.")
+        st.toggle(t("large_text"), key="large_text_toggle", help="Increase text size for easier reading.")
 
-        with st.expander("Advanced: custom JSON & demo mode", expanded=False):
+        with st.expander(t("adv_expander"), expanded=False):
             up = st.file_uploader(
-                "Upload portfolio (.json)",
+                t("upload_json"),
                 type="json",
                 help="JSON with 'positions' containing ticker, name, asset_class, sector, and shares.",
             )
@@ -547,19 +540,19 @@ def sidebar() -> tuple[Settings, "st.delta_generator.DeltaGenerator"]:
                     st.error(f"Invalid portfolio file: {e}")
 
             st.download_button(
-                "Download sample JSON",
+                t("download_json"),
                 _base_portfolio_raw(),
                 "portfolio.json",
                 "application/json",
                 use_container_width=True,
             )
             offline = st.checkbox(
-                "Offline demo mode (simulated prices)",
+                t("offline_mode"),
                 key="offline",
                 help="Uses simulated price data for offline testing.",
             )
 
-        if st.button("Reset everything", use_container_width=True):
+        if st.button(t("reset_all"), use_container_width=True):
             for k in ("custom_universe", "_uploaded_name", "plan", "holdings", "prompt", "seed_from_shares"):
                 st.session_state.pop(k, None)
             st.session_state["editor_v"] = st.session_state.get("editor_v", 0) + 1
@@ -568,10 +561,9 @@ def sidebar() -> tuple[Settings, "st.delta_generator.DeltaGenerator"]:
     return Settings(currency, risk, tc, target_yoy, offline, st.session_state.get("quant_mode_toggle", False)), value_slot
 
 
-def pack_frame(universe: pd.DataFrame, total: float, pack_name: str | None) -> pd.DataFrame:
-    if pack_name and pack_name in STARTER_PACKS:
-        w_map = STARTER_PACKS[pack_name]["weights"]
-        w = np.array([w_map.get(t, 0.0) for t in universe.index], dtype=float)
+def pack_frame(universe: pd.DataFrame, total: float, weights_map: dict[str, float] | None) -> pd.DataFrame:
+    if weights_map:
+        w = np.array([weights_map.get(idx_t, 0.0) for idx_t in universe.index], dtype=float)
         if w.sum() <= 0:
             w = np.full(len(universe), 1.0 / len(universe))
         else:
@@ -599,8 +591,9 @@ def bump_editor() -> None:
 def holdings_step(universe: pd.DataFrame, md: MarketData, cfg: Settings) -> pd.DataFrame:
     st.session_state.setdefault("editor_v", 0)
     hold = st.session_state.get("holdings")
+    default_w = STARTER_PACK_KEYS[1][2]
     if hold is None or set(hold["Ticker"]) != set(universe.index):
-        hold = pack_frame(universe, 2_500.0, "Balanced World & DACH")
+        hold = pack_frame(universe, 2_500.0, default_w)
         if st.session_state.pop("seed_from_shares", False):
             amounts = universe["shares"].to_numpy(float) * md.prices.loc[universe.index].to_numpy(float) * fx_rate(cfg.currency)
             hold = pack_frame(universe, 1.0, None)
@@ -610,16 +603,16 @@ def holdings_step(universe: pd.DataFrame, md: MarketData, cfg: Settings) -> pd.D
         bump_editor()
 
     with st.container(border=True):
-        st.subheader("1 · Choose an Index Starter or Enter Your Holdings")
+        st.subheader(t("step1_title"))
         c1, c2, c3 = st.columns([1.3, 1, 1], vertical_alignment="bottom")
         size = c1.selectbox(
-            "Starting / demo amount",
+            t("start_amt"),
             DEMO_AMOUNTS,
             index=1,
             key="demo_size",
             format_func=lambda a: f"{DEMO_LABELS[a]} · {money(a / fx_rate(cfg.currency), cfg.currency)}",
         )
-        if c2.button("Apply amount to mix", use_container_width=True):
+        if c2.button(t("apply_amt"), use_container_width=True):
             cur_amt = clean_amounts(st.session_state["holdings"]["You hold"])
             cur_w = normalize(cur_amt)
             base_w = cur_w if cur_w is not None else np.full(len(universe), 1.0 / len(universe))
@@ -628,28 +621,28 @@ def holdings_step(universe: pd.DataFrame, md: MarketData, cfg: Settings) -> pd.D
             st.session_state["holdings"] = nxt
             bump_editor()
             st.rerun()
-        if c3.button("Start from 0 (fresh cash)", use_container_width=True):
+        if c3.button(t("start_zero"), use_container_width=True):
             cleared = st.session_state["holdings"].copy()
             cleared["You hold"] = 0.0
             st.session_state["holdings"] = cleared
             bump_editor()
             st.rerun()
 
-        st.markdown("**Quick Index & Hybrid Starter Mixes (Vanguard, SMI, DAX, S&P 500, Nasdaq 100 + Stocks):**")
-        p_cols = st.columns(len(STARTER_PACKS), gap="medium")
-        for col, (p_name, p_info) in zip(p_cols, STARTER_PACKS.items()):
+        st.markdown(f"**{t('starter_hdr')}**")
+        p_cols = st.columns(len(STARTER_PACK_KEYS), gap="medium")
+        for col, (title_key, desc_key, w_map) in zip(p_cols, STARTER_PACK_KEYS):
             with col:
-                if st.button(p_name, use_container_width=True, key=f"pack_{p_name}"):
+                if st.button(t(title_key), use_container_width=True, key=f"pack_{title_key}"):
                     cur_sum = float(clean_amounts(st.session_state["holdings"]["You hold"]).sum())
                     target_total = cur_sum if cur_sum >= MIN_TOTAL else size
-                    st.session_state["holdings"] = pack_frame(universe, target_total, p_name)
+                    st.session_state["holdings"] = pack_frame(universe, target_total, w_map)
                     bump_editor()
                     st.rerun()
-                st.caption(p_info["desc"])
+                st.caption(t(desc_key))
 
         st.caption(
             f"Enter how much you currently hold in **{cfg.currency}** (index ETFs like VT, VOO, QQQ, CSSMI.SW, EXS1.DE or single stocks). "
-            "In **Use my own target %** mode, edit the **Target %** column directly."
+            f"In **{t('mode_target')}** mode, edit the **Target %** column directly."
         )
         return st.data_editor(
             st.session_state["holdings"],
@@ -661,7 +654,7 @@ def holdings_step(universe: pd.DataFrame, md: MarketData, cfg: Settings) -> pd.D
             column_order=["Ticker", "Name", "You hold", "Target %"],
             column_config={
                 "Ticker": st.column_config.TextColumn("Ticker", width="small"),
-                "Name": st.column_config.TextColumn("Index / Fund Name", width="medium"),
+                "Name": st.column_config.TextColumn("Name", width="medium"),
                 "You hold": st.column_config.NumberColumn("You hold", min_value=0.0, max_value=MAX_AMOUNT, step=10.0, format="%.2f"),
                 "Target %": st.column_config.NumberColumn("Target %", min_value=0.0, max_value=100.0, step=0.5, format="%.1f"),
             },
@@ -759,13 +752,12 @@ def show_plan(plan: dict, cfg: Settings, universe: pd.DataFrame, md: MarketData,
         k3.metric("Sharpe ratio", f"{b.sharpe_ratio:.2f}", f"{b.sharpe_ratio - a.sharpe_ratio:+.2f}")
     else:
         k2.metric(
-            "Typical yearly swing",
+            t("typ_swing"),
             f"±{money(v * b.annualized_volatility, cfg.currency)}",
             f"{money(v * (b.annualized_volatility - a.annualized_volatility), cfg.currency)}/yr",
             delta_color="inverse",
-            help="Lower swing (green down arrow) means a calmer portfolio, not a loss.",
         )
-        k3.metric("1-yr profit odds", f"{p_pos:.0%}", f"{p_tgt:.0%} chance of +{cfg.target_yoy:.0%}", delta_color="off")
+        k3.metric(t("profit_odds"), f"{p_pos:.0%}", f"{p_tgt:.0%} chance of +{cfg.target_yoy:.0%}", delta_color="off")
     k4.metric("Est. trading fees", money(r.estimated_tc_usd, cfg.currency, cents=True), f"{money(cash_left, cfg.currency, cents=True)} cash left", delta_color="off")
 
     st.markdown("")
@@ -856,12 +848,12 @@ def show_plan(plan: dict, cfg: Settings, universe: pd.DataFrame, md: MarketData,
 
 def show_baseline(md: MarketData, portfolio: Portfolio, w0: np.ndarray, cfg: Settings, v_usd: float) -> None:
     m = compute_metrics(w0, md, portfolio)
-    st.subheader("Your mix today — Return vs. Swing Tradeoff")
+    st.subheader(t("baseline_hdr"))
     k1, k2, k3, k4 = st.columns(4)
-    k1.metric("Model est. yearly return", f"{m.annualized_return:+.1%}", "Higher upside vs. risk", delta_color="off")
-    k2.metric("Typical yearly swing", f"±{money(v_usd * m.annualized_volatility, cfg.currency)}", f"{m.annualized_volatility:.1%} volatility", delta_color="off")
-    k3.metric("1-yr profit odds", f"{prob_above(0.0, m.annualized_return, m.annualized_volatility):.0%}", delta_color="off")
-    k4.metric("Top-5 concentration", f"{m.top_5_concentration:.0%}")
+    k1.metric(t("est_return"), f"{m.annualized_return:+.1%}", delta_color="off")
+    k2.metric(t("typ_swing"), f"±{money(v_usd * m.annualized_volatility, cfg.currency)}", f"{m.annualized_volatility:.1%}", delta_color="off")
+    k3.metric(t("profit_odds"), f"{prob_above(0.0, m.annualized_return, m.annualized_volatility):.0%}", delta_color="off")
+    k4.metric(t("top5_conc"), f"{m.top_5_concentration:.0%}")
 
     c1, c2 = st.columns(2, gap="large")
     with c1:
@@ -890,7 +882,7 @@ def build_plan(
     bench: str,
     md: MarketData,
     cfg: Settings,
-    mode: str,
+    mode_key: str,
     amounts: np.ndarray,
     targets: np.ndarray,
     total_usd: float,
@@ -902,7 +894,7 @@ def build_plan(
     try:
         portfolio = reference_portfolio(universe, md, w, bench)
         w0, _ = current_weights(portfolio, md)
-        if mode == MODE_TARGET:
+        if mode_key == "mode_target":
             w_t = normalize(targets)
             ref = plan_from_targets(portfolio, md, w0, w_t, cfg.tc)
             constraints, memo_src = None, None
@@ -930,18 +922,18 @@ def build_plan(
                 memo = generate_client_memo(result, memo_src)
 
         post = w0.copy()
-        for t in result.trades:
-            post[md.tickers.index(t.ticker)] = t.weight_after
+        for t_order in result.trades:
+            post[md.tickers.index(t_order.ticker)] = t_order.weight_after
 
         st.session_state["plan"] = dict(
             result=result,
             memo=memo,
             constraints=constraints,
-            mode=mode,
+            mode_key=mode_key,
             w0=w0,
             w_post=post,
             tickers=list(md.tickers),
-            sig=plan_signature(cfg, mode, w, normalize(targets) if mode == MODE_TARGET else w, total_usd),
+            sig=plan_signature(cfg, mode_key, w, normalize(targets) if mode_key == "mode_target" else w, total_usd),
         )
     except (ConstraintParseError, ValueError) as e:
         st.session_state.pop("plan", None)
@@ -949,7 +941,7 @@ def build_plan(
     except RuntimeError as e:
         st.session_state.pop("plan", None)
         st.error(str(e))
-        st.info(f"No API key? Switch to **{MODE_TARGET}** to run without AI.")
+        st.info(f"No API key? Switch to **{t('mode_target')}** to run without AI.")
 
 
 def main() -> None:
@@ -962,12 +954,12 @@ def main() -> None:
         st.stop()
 
     st.markdown(
-        """
+        f"""
         <div class="hero">
-          <div class="kicker">Index & Portfolio Rebalancer · Vanguard, SMI, DAX, S&P 500, Nasdaq & Stocks</div>
-          <h1>Start with index funds or active stocks — and see how higher margin trades off against risk</h1>
-          <p><strong>1.</strong> Pick a starter mix or type what you hold. <strong>2.</strong> Choose a goal or set target %. <strong>3.</strong> See exact Buy/Sell moves, risk swings, and 1-to-15-year probability ranges.</p>
-          <div class="meta">Deterministic convex solver · Long-only (no shorting) · Historical market data</div>
+          <div class="kicker">{t('hero_kicker')}</div>
+          <h1>{t('hero_title')}</h1>
+          <p>{t('hero_sub')}</p>
+          <div class="meta">{t('hero_meta')}</div>
         </div>
         """,
         unsafe_allow_html=True,
@@ -989,7 +981,7 @@ def main() -> None:
     targets = clean_amounts(edited["Target %"], 100.0)
     total_amt = float(amounts.sum())
     total_usd = total_amt / fx_rate(cfg.currency)
-    value_slot.metric("Portfolio Value", money(total_usd, cfg.currency))
+    value_slot.metric(t("portfolio_val"), money(total_usd, cfg.currency))
 
     if total_amt < MIN_TOTAL:
         st.error(f"Enter at least {MIN_TOTAL:,.0f} {cfg.currency} across your holdings or pick a Starter Mix above.")
@@ -1001,15 +993,19 @@ def main() -> None:
     st.session_state["active_total_usd"] = total_usd
 
     st.session_state.setdefault("fractional", total_usd < 10_000)
-    fractional = st.toggle("Fractional shares enabled", key="fractional", help="Use exact dollar/fractional amounts vs. whole shares.")
+    fractional = st.toggle(t("fractional_lbl"), key="fractional", help="Use exact dollar/fractional amounts vs. whole shares.")
 
     auto_prompt: str | None = None
     run = False
     manual_json = ""
     with st.container(border=True):
-        st.subheader("2 · Shape Your Mix or Goal")
-        mode = st.radio("Mode", [MODE_GOAL, MODE_TARGET], horizontal=True, key="mode", label_visibility="collapsed")
-        if mode == MODE_GOAL:
+        st.subheader(t("step2_title"))
+        mode_labels = [t("mode_goal"), t("mode_target")]
+        mode_keys = ["mode_goal", "mode_target"]
+        chosen_mode_label = st.radio("Mode", mode_labels, horizontal=True, key="mode_radio", label_visibility="collapsed")
+        mode_key = mode_keys[mode_labels.index(chosen_mode_label)]
+
+        if mode_key == "mode_goal":
             cols = st.columns(len(EXAMPLES), gap="medium")
             for col, (title, full, sub) in zip(cols, EXAMPLES):
                 with col:
@@ -1025,7 +1021,7 @@ def main() -> None:
             )
             if cfg.quant and st.checkbox("Skip AI: enter rules as JSON", key="manual"):
                 manual_json = st.text_area("Constraints JSON", height=130, key="manual_json", value=RebalanceConstraints().model_dump_json(indent=2))
-            run = st.button("Build my plan", type="primary", use_container_width=True, disabled=not (prompt.strip() or manual_json))
+            run = st.button(t("build_plan"), type="primary", use_container_width=True, disabled=not (prompt.strip() or manual_json))
         else:
             prompt = ""
             t_sum = float(targets.sum())
@@ -1042,17 +1038,17 @@ def main() -> None:
                     st.session_state["holdings"] = fixed
                     bump_editor()
                     st.rerun()
-            run = st.button("Build my plan", type="primary", use_container_width=True, disabled=t_sum <= 0)
+            run = st.button(t("build_plan"), type="primary", use_container_width=True, disabled=t_sum <= 0)
 
     if auto_prompt is not None:
-        build_plan(universe, bench, md, cfg, MODE_GOAL, amounts, targets, total_usd, fractional, auto_prompt, "")
+        build_plan(universe, bench, md, cfg, "mode_goal", amounts, targets, total_usd, fractional, auto_prompt, "")
     elif run:
-        build_plan(universe, bench, md, cfg, mode, amounts, targets, total_usd, fractional, prompt, manual_json)
+        build_plan(universe, bench, md, cfg, mode_key, amounts, targets, total_usd, fractional, prompt, manual_json)
 
     plan = st.session_state.get("plan")
     st.markdown("")
     if plan:
-        if plan["sig"] != plan_signature(cfg, plan["mode"], weights, normalize(targets) if plan["mode"] == MODE_TARGET else weights, total_usd):
+        if plan["sig"] != plan_signature(cfg, plan["mode_key"], weights, normalize(targets) if plan["mode_key"] == "mode_target" else weights, total_usd):
             st.warning("Your inputs changed after this plan was generated. Click **Build my plan** to refresh.")
         show_plan(plan, cfg, universe, md, fractional)
     else:
@@ -1061,11 +1057,7 @@ def main() -> None:
         show_baseline(md, portfolio, w0, cfg, total_usd)
 
     with st.expander("How it works & FAQ", expanded=False):
-        st.markdown(
-            "**How it works:** Pick a starter mix (index funds, active stocks, or both), "
-            "describe a rule in plain English or set target %, and see exact trades plus historical risk/return estimates. "
-            "**Disclaimer:** Educational tool only—not financial, tax, or investment advice."
-        )
+        st.markdown(f"**How it works:** {t('disclaimer_short')}")
 
 
 if __name__ == "__main__":
