@@ -117,11 +117,3 @@ def main() -> None:
 
 
 main()
-```[cite: 9]
-
-### Roadmap From Here (Next Items in Order)
-1. **Translation consistency (`i18n.py` + `page_text.py`):** Make sure every label across all pages resolves cleanly in `EN`, `DE`, `FR`, and `PT` without missing keys or mixed helpers[cite: 13, 14].
-2. **Streamlit compatibility & edge cases:** Check `width="stretch"` vs. `use_container_width=True` and any edge cases when switching between the original pages and the new 4–7 subpages[cite: 9, 10, 11, 12, 16].
-3. **Tests (`pytest`):** Run `test_page_tools.py` to confirm all pure helper functions pass after edits[cite: 15, 18].
-
-Ready for **Step 2** (translation consistency across `i18n.py` and `page_text.py`), or did you spot anything else on Drift Monitor?
