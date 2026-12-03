@@ -9,6 +9,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 import yfinance as yf
+from streamlit.errors import StreamlitPageNotFoundError
 
 st.set_page_config(
     page_title="Market Pulse | Heat Gauge & Fundamentals",
@@ -135,7 +136,6 @@ def compute_signal(df: pd.DataFrame) -> dict:
     sma200 = float(close.rolling(200).mean().iloc[-1]) if len(close) >= 200 else sma50
     vol_30d = float(close.pct_change().tail(30).std() * np.sqrt(252))
 
-    # Heat Score (0 = ruhig/grün, 100 = überhitzt/hohe Schwankung/rot)
     heat_score = int(np.clip(round(0.55 * rsi + 0.45 * min(vol_30d * 130, 100)), 0, 100))
 
     if vol_30d > 0.48 or heat_score >= 72:
@@ -256,14 +256,25 @@ def price_chart(ticker: str, info: dict, horizon: str) -> go.Figure:
     return fig
 
 
+def _render_sidebar_nav() -> None:
+    nav_items = [
+        ("app.py", "Portfolio", ":material/account_balance:"),
+        ("pages/1_Live_Market_Ticker.py", "Market Pulse", ":material/show_chart:"),
+        ("pages/2_Market_News.py", "Market News", ":material/newspaper:"),
+        ("pages/3_Prognosis_&_Probabilities.py", "Prognosis & Odds", ":material/trending_up:"),
+    ]
+    for path, label, icon in nav_items:
+        target = ROOT_DIR / path
+        if path == "app.py" or target.exists():
+            try:
+                st.page_link(path, label=label, icon=icon)
+            except StreamlitPageNotFoundError:
+                continue
+
+
 def main() -> None:
-   with st.sidebar:
-        st.page_link("app.py", label="Portfolio", icon=":material/account_balance:")
-        st.page_link("pages/1_Live_Market_Ticker.py", label="Market Pulse", icon=":material/show_chart:")
-        if (ROOT_DIR / "pages" / "2_Market_News.py").exists():
-            st.page_link("pages/2_Market_News.py", label="Market News", icon=":material/newspaper:")
-        if (ROOT_DIR / "pages" / "3_Prognosis_&_Probabilities.py").exists():
-            st.page_link("pages/3_Prognosis_&_Probabilities.py", label="Prognosis & Odds", icon=":material/trending_up:")
+    with st.sidebar:
+        _render_sidebar_nav()
         st.divider()
         if st.button("Watchlist zurücksetzen", use_container_width=True):
             st.session_state["watchlist"] = DEFAULT_WATCHLIST.copy()
@@ -289,7 +300,11 @@ def main() -> None:
         if new_ticker and new_ticker not in st.session_state["watchlist"]:
             st.session_state["watchlist"].insert(0, new_ticker)
     with c2:
-        signal_filter = st.selectbox("Signal filtern", ["Alle Signale", "BUY", "WATCH", "TRIM / HOT", "TRIM / WEAK"], label_visibility="collapsed")
+        signal_filter = st.selectbox(
+            "Signal filtern",
+            ["Alle Signale", "BUY", "WATCH", "TRIM / HOT", "TRIM / WEAK"],
+            label_visibility="collapsed",
+        )
     with c3:
         auto_refresh = st.toggle("Auto-Refresh (60s)", value=True)
 
@@ -336,7 +351,13 @@ def main() -> None:
         with ctrl2:
             horizon = st.selectbox("Zeitraum", list(RANGE_DAYS.keys()), index=1)
         with ctrl3:
-            sample_budget = st.number_input("Test-Einsatz (in Titelwährung)", min_value=10.0, max_value=250_000.0, value=100.0, step=10.0)
+            sample_budget = st.number_input(
+                "Test-Einsatz (in Titelwährung)",
+                min_value=10.0,
+                max_value=250_000.0,
+                value=100.0,
+                step=10.0,
+            )
 
         info = results[pick]
         curr = "CHF " if pick.endswith(".SW") else "$"
@@ -382,4 +403,5 @@ def main() -> None:
     )
 
 
-main()
+if __name__ == "__main__":
+    main()
