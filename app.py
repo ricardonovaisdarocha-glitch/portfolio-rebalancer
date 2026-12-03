@@ -328,7 +328,7 @@ def universe_raw() -> str:
     return st.session_state.get("custom_universe") or _base_portfolio_raw()
 
 
-# ── Quiet-Luxury Styling ─────────────────────────────────────────────────────
+# ── Quiet-Luxury Styling & Desk Overview Strip ───────────────────────────────
 def inject_css(large: bool) -> None:
     base_size = "18px" if large else "15px"
     metric_val = "1.7rem" if large else "1.4rem"
@@ -376,6 +376,41 @@ def inject_css(large: bool) -> None:
           .hero p {{ margin: 0; max-width: 740px; line-height: 1.5; color: rgba(250, 249, 246, 0.9); }}
           .hero .meta {{ margin-top: 12px; font-size: 0.78rem; color: rgba(250, 249, 246, 0.74); }}
 
+          .desk-strip {{
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 12px;
+            background: #F8F9FA;
+            border: 1px solid #DADCE0;
+            border-radius: 14px;
+            padding: 14px 16px;
+            margin: 10px 0 14px 0;
+          }}
+          .desk-cell {{
+            background: #FFFFFF;
+            border: 1px solid #E8EAED;
+            border-radius: 10px;
+            padding: 10px 14px;
+          }}
+          .desk-lbl {{
+            font-size: 0.72rem;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            color: #5F6368;
+            font-weight: 600;
+          }}
+          .desk-val {{
+            font-size: 1.18rem;
+            font-weight: 700;
+            color: #1F1F1F;
+            margin-top: 2px;
+          }}
+          .desk-sub {{
+            font-size: 0.78rem;
+            color: #5F6368;
+            margin-top: 2px;
+          }}
+
           div[data-testid="stMetric"] {{
             background: #FFFFFF;
             border: 1px solid #E5E2DC;
@@ -417,6 +452,9 @@ def inject_css(large: bool) -> None:
           .stButton > button[kind="primary"]:hover {{ background: #132A1E; color: #FFFFFF; }}
           section[data-testid="stSidebar"] {{ border-right: 1px solid #E5E2DC; }}
 
+          @media (max-width: 820px) {{
+            .desk-strip {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
+          }}
           @media (max-width: 640px) {{
             .block-container {{ padding: 1.1rem 0.9rem 2rem; }}
             .hero {{ padding: 18px 16px; }}
@@ -425,6 +463,46 @@ def inject_css(large: bool) -> None:
         """,
         unsafe_allow_html=True,
     )
+
+
+def render_desk_overview_strip(
+    est_return_str: str,
+    typ_swing_str: str,
+    profit_odds_str: str,
+    max_drift_pp: float,
+) -> None:
+    """Renders a compact 4-card overview strip + quick subpage jump links."""
+    st.markdown(
+        f"""
+        <div class="desk-strip">
+          <div class="desk-cell">
+            <div class="desk-lbl">{t('est_return')}</div>
+            <div class="desk-val">{est_return_str}</div>
+            <div class="desk-sub">{t('desk_kicker')}</div>
+          </div>
+          <div class="desk-cell">
+            <div class="desk-lbl">{t('typ_swing')}</div>
+            <div class="desk-val">{typ_swing_str}</div>
+            <div class="desk-sub">{t('top5_conc')}</div>
+          </div>
+          <div class="desk-cell">
+            <div class="desk-lbl">{t('profit_odds')}</div>
+            <div class="desk-val">{profit_odds_str}</div>
+            <div class="desk-sub">1Y</div>
+          </div>
+          <div class="desk-cell">
+            <div class="desk-lbl">{t('desk_drift')}</div>
+            <div class="desk-val">{max_drift_pp:.1f} pp</div>
+            <div class="desk-sub">Max vs. target</div>
+          </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    q1, q2, q3 = st.columns(3, gap="small")
+    q1.page_link("pages/4_Drift_Monitor.py", label=t("desk_open_drift"), icon=":material/swap_vert:", width="stretch")
+    q2.page_link("pages/5_Risk_Lab.py", label=t("desk_open_risk"), icon=":material/shield:", width="stretch")
+    q3.page_link("pages/6_Scenario_Compare.py", label=t("desk_open_cmp"), icon=":material/compare_arrows:", width="stretch")
 
 
 # ── Charts ───────────────────────────────────────────────────────────────────
@@ -464,7 +542,7 @@ def bars(title: str, labels: list[str], before: list[float], after: list[float] 
 
 
 def show_chart(fig: go.Figure) -> None:
-    st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False, "responsive": True})
+    st.plotly_chart(fig, width="stretch", config={"displayModeBar": False, "responsive": True})
 
 
 def allocation_figure(tickers: list[str], w_before: np.ndarray, w_after: np.ndarray) -> go.Figure:
@@ -544,7 +622,7 @@ def sidebar() -> tuple[Settings, "st.delta_generator.DeltaGenerator"]:
                 _base_portfolio_raw(),
                 "portfolio.json",
                 "application/json",
-                use_container_width=True,
+                width="stretch",
             )
             offline = st.checkbox(
                 t("offline_mode"),
@@ -552,7 +630,7 @@ def sidebar() -> tuple[Settings, "st.delta_generator.DeltaGenerator"]:
                 help="Uses simulated price data for offline testing.",
             )
 
-        if st.button(t("reset_all"), use_container_width=True):
+        if st.button(t("reset_all"), width="stretch"):
             for k in ("custom_universe", "_uploaded_name", "plan", "holdings", "prompt", "seed_from_shares"):
                 st.session_state.pop(k, None)
             st.session_state["editor_v"] = st.session_state.get("editor_v", 0) + 1
@@ -612,7 +690,7 @@ def holdings_step(universe: pd.DataFrame, md: MarketData, cfg: Settings) -> pd.D
             key="demo_size",
             format_func=lambda a: f"{DEMO_LABELS[a]} · {money(a / fx_rate(cfg.currency), cfg.currency)}",
         )
-        if c2.button(t("apply_amt"), use_container_width=True):
+        if c2.button(t("apply_amt"), width="stretch"):
             cur_amt = clean_amounts(st.session_state["holdings"]["You hold"])
             cur_w = normalize(cur_amt)
             base_w = cur_w if cur_w is not None else np.full(len(universe), 1.0 / len(universe))
@@ -621,7 +699,7 @@ def holdings_step(universe: pd.DataFrame, md: MarketData, cfg: Settings) -> pd.D
             st.session_state["holdings"] = nxt
             bump_editor()
             st.rerun()
-        if c3.button(t("start_zero"), use_container_width=True):
+        if c3.button(t("start_zero"), width="stretch"):
             cleared = st.session_state["holdings"].copy()
             cleared["You hold"] = 0.0
             st.session_state["holdings"] = cleared
@@ -632,7 +710,7 @@ def holdings_step(universe: pd.DataFrame, md: MarketData, cfg: Settings) -> pd.D
         p_cols = st.columns(len(STARTER_PACK_KEYS), gap="medium")
         for col, (title_key, desc_key, w_map) in zip(p_cols, STARTER_PACK_KEYS):
             with col:
-                if st.button(t(title_key), use_container_width=True, key=f"pack_{title_key}"):
+                if st.button(t(title_key), width="stretch", key=f"pack_{title_key}"):
                     cur_sum = float(clean_amounts(st.session_state["holdings"]["You hold"]).sum())
                     target_total = cur_sum if cur_sum >= MIN_TOTAL else size
                     st.session_state["holdings"] = pack_frame(universe, target_total, w_map)
@@ -648,7 +726,7 @@ def holdings_step(universe: pd.DataFrame, md: MarketData, cfg: Settings) -> pd.D
             st.session_state["holdings"],
             key=f"holdings_editor_{st.session_state['editor_v']}",
             hide_index=True,
-            use_container_width=True,
+            width="stretch",
             height=min(36 * (len(universe) + 1) + 3, 460),
             disabled=["Ticker", "Name"],
             column_order=["Ticker", "Name", "You hold", "Target %"],
@@ -699,11 +777,11 @@ def show_infeasible(r: RebalanceResult) -> None:
     left, right = st.columns([1.3, 1], gap="large")
     with left:
         st.markdown("#### What is blocking the plan?")
-        st.dataframe(diagnostics_df(r), hide_index=True, use_container_width=True)
+        st.dataframe(diagnostics_df(r), hide_index=True, width="stretch")
     with right:
         st.markdown("#### Easiest ways to fix it")
         tips = relaxation_suggestions(r)
-        st.markdown("\n".join(f"- {t[0].upper() + t[1:]}" for t in tips) if tips else "- Loosen two rules slightly at the same time.")
+        st.markdown("\n".join(f"- {tip[0].upper() + tip[1:]}" for tip in tips) if tips else "- Loosen two rules slightly at the same time.")
 
 
 def trades_frame(r: RebalanceResult, universe: pd.DataFrame, c: RebalanceConstraints | None, md: MarketData, cfg: Settings) -> pd.DataFrame:
@@ -779,7 +857,7 @@ def show_plan(plan: dict, cfg: Settings, universe: pd.DataFrame, md: MarketData,
             st.dataframe(
                 view,
                 hide_index=True,
-                use_container_width=True,
+                width="stretch",
                 column_order=cols,
                 column_config={
                     "Amount": st.column_config.NumberColumn(f"Amount ({cfg.currency})", format=f"{prefix}%.2f"),
@@ -838,7 +916,7 @@ def show_plan(plan: dict, cfg: Settings, universe: pd.DataFrame, md: MarketData,
                 ]
             ),
             hide_index=True,
-            use_container_width=True,
+            width="stretch",
         )
 
     if cfg.quant:
@@ -904,161 +982,3 @@ def build_plan(
             else:
                 with st.spinner("1/3 · Understanding your goal..."):
                     parsed = cached_parse(prompt, tuple(sorted(universe["sector"].unique())), tuple(universe.index))
-            merged = parsed.model_dump()
-            if "risk_aversion" not in parsed.model_fields_set:
-                merged["risk_aversion"] = cfg.risk
-            if "transaction_cost_bps" not in parsed.model_fields_set:
-                merged["transaction_cost_bps"] = cfg.tc
-            constraints = RebalanceConstraints(**merged)
-            with st.spinner("2/3 · Solving convex optimization..."):
-                ref = rebalance(portfolio, md, constraints)
-            memo_src = prompt or "(constraints entered manually)"
-
-        result = to_user_scale(ref, total_usd, cfg.tc, fractional)
-        if memo_src is None:
-            memo = summary_text(result, cfg)
-        else:
-            with st.spinner("3/3 · Writing plain-English summary..."):
-                memo = generate_client_memo(result, memo_src)
-
-        post = w0.copy()
-        for t_order in result.trades:
-            post[md.tickers.index(t_order.ticker)] = t_order.weight_after
-
-        st.session_state["plan"] = dict(
-            result=result,
-            memo=memo,
-            constraints=constraints,
-            mode_key=mode_key,
-            w0=w0,
-            w_post=post,
-            tickers=list(md.tickers),
-            sig=plan_signature(cfg, mode_key, w, normalize(targets) if mode_key == "mode_target" else w, total_usd),
-        )
-    except (ConstraintParseError, ValueError) as e:
-        st.session_state.pop("plan", None)
-        st.error(str(e))
-    except RuntimeError as e:
-        st.session_state.pop("plan", None)
-        st.error(str(e))
-        st.info(f"No API key? Switch to **{t('mode_target')}** to run without AI.")
-
-
-def main() -> None:
-    inject_css(st.session_state.get("large_text_toggle", False))
-    cfg, value_slot = sidebar()
-    try:
-        universe, bench = parse_portfolio_json(universe_raw())
-    except ValueError as e:
-        st.error(f"Portfolio file problem: {e}")
-        st.stop()
-
-    st.markdown(
-        f"""
-        <div class="hero">
-          <div class="kicker">{t('hero_kicker')}</div>
-          <h1>{t('hero_title')}</h1>
-          <p>{t('hero_sub')}</p>
-          <div class="meta">{t('hero_meta')}</div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-    try:
-        md = load_md(universe_raw(), cfg.offline)
-    except Exception as e:
-        st.error(f"Could not load market prices: {e}")
-        st.stop()
-
-    if md.source == "synthetic":
-        st.warning("**DEMO DATA.** Prices are simulated, not real.")
-    else:
-        st.caption(f"{price_date_label(md)} · Yahoo Finance")
-
-    edited = holdings_step(universe, md, cfg)
-    amounts = clean_amounts(edited["You hold"])
-    targets = clean_amounts(edited["Target %"], 100.0)
-    total_amt = float(amounts.sum())
-    total_usd = total_amt / fx_rate(cfg.currency)
-    value_slot.metric(t("portfolio_val"), money(total_usd, cfg.currency))
-
-    if total_amt < MIN_TOTAL:
-        st.error(f"Enter at least {MIN_TOTAL:,.0f} {cfg.currency} across your holdings or pick a Starter Mix above.")
-        st.stop()
-
-    weights = normalize(amounts)
-    st.session_state["active_weights"] = weights.tolist()
-    st.session_state["active_tickers"] = list(universe.index)
-    st.session_state["active_total_usd"] = total_usd
-
-    st.session_state.setdefault("fractional", total_usd < 10_000)
-    fractional = st.toggle(t("fractional_lbl"), key="fractional", help="Use exact dollar/fractional amounts vs. whole shares.")
-
-    auto_prompt: str | None = None
-    run = False
-    manual_json = ""
-    with st.container(border=True):
-        st.subheader(t("step2_title"))
-        mode_labels = [t("mode_goal"), t("mode_target")]
-        mode_keys = ["mode_goal", "mode_target"]
-        chosen_mode_label = st.radio("Mode", mode_labels, horizontal=True, key="mode_radio", label_visibility="collapsed")
-        mode_key = mode_keys[mode_labels.index(chosen_mode_label)]
-
-        if mode_key == "mode_goal":
-            cols = st.columns(len(EXAMPLES), gap="medium")
-            for col, (title, full, sub) in zip(cols, EXAMPLES):
-                with col:
-                    if st.button(title, use_container_width=True, help=sub):
-                        st.session_state["prompt"] = full
-                        auto_prompt = full
-                    st.caption(sub)
-            prompt = st.text_area(
-                "Or write your own goal",
-                key="prompt",
-                height=76,
-                placeholder="Example: Keep US Tech & Growth under 20% and put at least 25% into Bonds",
-            )
-            if cfg.quant and st.checkbox("Skip AI: enter rules as JSON", key="manual"):
-                manual_json = st.text_area("Constraints JSON", height=130, key="manual_json", value=RebalanceConstraints().model_dump_json(indent=2))
-            run = st.button(t("build_plan"), type="primary", use_container_width=True, disabled=not (prompt.strip() or manual_json))
-        else:
-            prompt = ""
-            t_sum = float(targets.sum())
-            c1, c2 = st.columns([1, 1], vertical_alignment="center")
-            c1.metric("Targets total", f"{t_sum:.1f}%", f"{t_sum - 100:+.1f}% vs 100%" if abs(t_sum - 100) > 0.05 else "Balanced", delta_color="off")
-            if t_sum <= 0:
-                st.error("Enter at least one Target % value in the table above.")
-            elif abs(t_sum - 100) > 0.05:
-                st.warning(f"Targets sum to {t_sum:.1f}%, not 100%. They will be normalized proportionally.")
-                if c2.button("Scale targets to 100%", use_container_width=True):
-                    fixed = st.session_state["holdings"].copy()
-                    fixed["You hold"] = amounts
-                    fixed["Target %"] = np.round(targets / t_sum * 100, 1)
-                    st.session_state["holdings"] = fixed
-                    bump_editor()
-                    st.rerun()
-            run = st.button(t("build_plan"), type="primary", use_container_width=True, disabled=t_sum <= 0)
-
-    if auto_prompt is not None:
-        build_plan(universe, bench, md, cfg, "mode_goal", amounts, targets, total_usd, fractional, auto_prompt, "")
-    elif run:
-        build_plan(universe, bench, md, cfg, mode_key, amounts, targets, total_usd, fractional, prompt, manual_json)
-
-    plan = st.session_state.get("plan")
-    st.markdown("")
-    if plan:
-        if plan["sig"] != plan_signature(cfg, plan["mode_key"], weights, normalize(targets) if plan["mode_key"] == "mode_target" else weights, total_usd):
-            st.warning("Your inputs changed after this plan was generated. Click **Build my plan** to refresh.")
-        show_plan(plan, cfg, universe, md, fractional)
-    else:
-        portfolio = reference_portfolio(universe, md, weights, bench)
-        w0, _ = current_weights(portfolio, md)
-        show_baseline(md, portfolio, w0, cfg, total_usd)
-
-    with st.expander("How it works & FAQ", expanded=False):
-        st.markdown(f"**How it works:** {t('disclaimer_short')}")
-
-
-if __name__ == "__main__":
-    main()
