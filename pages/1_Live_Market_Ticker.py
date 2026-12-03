@@ -1,4 +1,4 @@
-"""Live Market Ticker, Heat Gauge & Fundamentals."""
+"""Live Market Ticker, Heat Gauge, Fundamentals & Plain-Language Checklist."""
 from __future__ import annotations
 
 from datetime import datetime
@@ -52,6 +52,18 @@ st.markdown(
 
       .fund-label { font-size: 0.74rem; color: #6E6A63; text-transform: uppercase; letter-spacing: 0.04em; }
       .fund-val { font-size: 1.05rem; font-weight: 600; color: #111111; margin-top: 3px; }
+
+      .chk-row {
+        display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;
+        padding: 10px 0; border-bottom: 1px solid #F0EDE6;
+      }
+      .chk-row:last-child { border-bottom: none; padding-bottom: 2px; }
+      .chk-title { font-weight: 600; font-size: 0.9rem; color: #111111; }
+      .chk-desc { font-size: 0.83rem; color: #4A4741; margin-top: 2px; line-height: 1.4; }
+      .verdict-box {
+        background: #FAF9F6; border: 1px solid #E5E2DC; border-left: 3px solid #1B4332;
+        border-radius: 10px; padding: 12px 14px; margin-top: 10px; font-size: 0.84rem; line-height: 1.45;
+      }
       section[data-testid="stSidebar"] { border-right: 1px solid #E5E2DC; }
     </style>
     """,
@@ -86,6 +98,17 @@ PULSE_TEXT = {
         "r_weak": "Below 50 & 200-day trend (RSI {rsi:.0f}, Heat {score}/100) — weak momentum.",
         "r_buy": "Healthy trend near/above 50-day avg (Heat {score}/100 · RSI {rsi:.0f}).",
         "r_watch": "Heat {score}/100 (RSI {rsi:.0f}) — awaiting a clearer uptrend.",
+        "chk_hdr": "Plain-Language Check & Verdict",
+        "chk_pass": "PASS",
+        "chk_caution": "CAUTION",
+        "chk_flag": "WATCH OUT",
+        "chk_1_t": "1 · Trend & Moving Averages",
+        "chk_2_t": "2 · Valuation & Earnings",
+        "chk_3_t": "3 · 52-Week Range Position",
+        "chk_4_t": "4 · Volatility & Heat Check",
+        "v_known": "What's clear:",
+        "v_unknown": "What's missing:",
+        "v_next": "Next question:",
     },
     "DE": {
         "today": "heute",
@@ -101,6 +124,17 @@ PULSE_TEXT = {
         "r_weak": "Unter 50- & 200-Tage-Linie (RSI {rsi:.0f}, Hitze {score}/100) — schwacher Trend.",
         "r_buy": "Solider Trend nahe/über 50-Tage-Schnitt (Hitze {score}/100 · RSI {rsi:.0f}).",
         "r_watch": "Hitze {score}/100 (RSI {rsi:.0f}) — noch kein klarer Aufwärtstrend.",
+        "chk_hdr": "Klartext-Check & Fazit",
+        "chk_pass": "SOLIDE",
+        "chk_caution": "PRÜFEN",
+        "chk_flag": "VORSICHT",
+        "chk_1_t": "1 · Trend & Gleitende Durchschnitte",
+        "chk_2_t": "2 · Bewertung & Gewinn (KGV / EPS)",
+        "chk_3_t": "3 · Position in der 52-Wochen-Spanne",
+        "chk_4_t": "4 · Schwankung & Hitze-Check",
+        "v_known": "Was klar ist:",
+        "v_unknown": "Was offen bleibt:",
+        "v_next": "Nächste Frage:",
     },
     "FR": {
         "today": "aujourd'hui",
@@ -116,6 +150,17 @@ PULSE_TEXT = {
         "r_weak": "Sous les moyennes 50 et 200 j. (RSI {rsi:.0f}, Chaleur {score}/100) — dynamique faible.",
         "r_buy": "Tendance saine proche/au-dessus de la MM50 (Chaleur {score}/100 · RSI {rsi:.0f}).",
         "r_watch": "Chaleur {score}/100 (RSI {rsi:.0f}) — en attente d'une tendance plus nette.",
+        "chk_hdr": "Check-list & Verdict Clair",
+        "chk_pass": "OK",
+        "chk_caution": "NUANCÉ",
+        "chk_flag": "VIGILANCE",
+        "chk_1_t": "1 · Tendance & Moyennes Mobiles",
+        "chk_2_t": "2 · Valorisation & Bénéfices (P/E)",
+        "chk_3_t": "3 · Position sur 52 Semaines",
+        "chk_4_t": "4 · Volatilité & Chaleur",
+        "v_known": "Ce qui est clair :",
+        "v_unknown": "Ce qui manque :",
+        "v_next": "Prochaine question :",
     },
     "PT": {
         "today": "hoje",
@@ -131,6 +176,17 @@ PULSE_TEXT = {
         "r_weak": "Abaixo das médias de 50 e 200 dias (RSI {rsi:.0f}, Calor {score}/100) — tendência fraca.",
         "r_buy": "Tendência sólida perto/acima da média de 50d (Calor {score}/100 · RSI {rsi:.0f}).",
         "r_watch": "Calor {score}/100 (RSI {rsi:.0f}) — aguardando tendência mais clara.",
+        "chk_hdr": "Checklist & Veredito Direto",
+        "chk_pass": "OK",
+        "chk_caution": "ATENÇÃO",
+        "chk_flag": "CUIDADO",
+        "chk_1_t": "1 · Tendência & Médias Móveis",
+        "chk_2_t": "2 · Valuation & Lucro (P/L)",
+        "chk_3_t": "3 · Posição na Faixa de 52 Semanas",
+        "chk_4_t": "4 · Volatilidade & Calor",
+        "v_known": "O que está claro:",
+        "v_unknown": "O que falta:",
+        "v_next": "Próxima pergunta:",
     },
 }
 
@@ -180,6 +236,7 @@ def fetch_fundamentals(ticker: str) -> dict:
     if div_yield is not None and div_yield > 1.0:
         div_yield = div_yield / 100.0
     return {
+        "quote_type": str(info.get("quoteType") or "").upper(),
         "market_cap": info.get("marketCap"),
         "pe_ratio": info.get("trailingPE"),
         "eps": info.get("trailingEps"),
@@ -233,6 +290,69 @@ def compute_signal(df: pd.DataFrame) -> dict:
         "reason": reason,
         "series": close,
     }
+
+
+def build_checklist(ticker: str, info: dict, fund: dict, curr: str) -> tuple[list[tuple[str, str, str, str]], dict[str, str]]:
+    """Returns (rows=[(title, badge_label, badge_css, detail)], verdict_dict)."""
+    price = info["price"]
+    sma50 = info["sma50"]
+    sma200 = info["sma200"]
+    vol = info["vol_30d"]
+    heat = info["heat_score"]
+    pe = fund.get("pe_ratio")
+    eps = fund.get("eps")
+    hi = fund.get("high_52w")
+    lo = fund.get("low_52w")
+    is_etf = fund.get("quote_type") == "ETF" or (pe is None and eps is None)
+
+    # 1. Trend & Moving Averages
+    if price >= sma50 and price >= sma200:
+        r1 = (_pt("chk_1_t"), _pt("chk_pass"), "badge-buy", f"Trading above both 50-day ({curr}{sma50:,.2f}) and 200-day ({curr}{sma200:,.2f}) averages.")
+    elif price < sma50 and price < sma200:
+        r1 = (_pt("chk_1_t"), _pt("chk_flag"), "badge-sell", f"Below both 50-day ({curr}{sma50:,.2f}) and 200-day ({curr}{sma200:,.2f}) averages — downtrend.")
+    else:
+        r1 = (_pt("chk_1_t"), _pt("chk_caution"), "badge-hold", f"Mixed trend between 50-day ({curr}{sma50:,.2f}) and 200-day ({curr}{sma200:,.2f}) averages.")
+
+    # 2. Valuation & Earnings (adapts automatically for ETFs vs Single Stocks)
+    if is_etf:
+        r2 = (_pt("chk_2_t"), _pt("chk_pass"), "badge-buy", "Diversified fund / ETF — single-company P/E multiples do not apply.")
+    elif pe is not None and np.isfinite(pe):
+        if pe <= 28 and (eps is None or eps > 0):
+            r2 = (_pt("chk_2_t"), _pt("chk_pass"), "badge-buy", f"Trailing P/E {pe:.1f}x with positive earnings (EPS {curr}{eps:,.2f}).")
+        elif pe <= 45:
+            r2 = (_pt("chk_2_t"), _pt("chk_caution"), "badge-hold", f"Growth multiple at {pe:.1f}x trailing earnings — priced for continued expansion.")
+        else:
+            r2 = (_pt("chk_2_t"), _pt("chk_flag"), "badge-sell", f"Rich valuation at {pe:.1f}x earnings — high sensitivity to growth slowdowns.")
+    else:
+        r2 = (_pt("chk_2_t"), _pt("chk_caution"), "badge-hold", "Trailing P/E unavailable (unprofitable or missing data).")
+
+    # 3. 52-Week Range Position
+    if hi and lo and hi > lo:
+        pos_pct = np.clip((price - lo) / (hi - lo), 0.0, 1.0)
+        dd_pct = (price - hi) / hi
+        if pos_pct >= 0.90:
+            r3 = (_pt("chk_3_t"), _pt("chk_caution"), "badge-hold", f"Near 52-week high ({pos_pct:.0%} of range; {dd_pct:+.1%} from {curr}{hi:,.2f}) — limited pullback buffer.")
+        elif pos_pct <= 0.25:
+            r3 = (_pt("chk_3_t"), _pt("chk_caution"), "badge-hold", f"In bottom quartile of 52-week range ({dd_pct:+.1%} off high) — check whether thesis is intact.")
+        else:
+            r3 = (_pt("chk_3_t"), _pt("chk_pass"), "badge-buy", f"Mid-to-upper 52-week range ({pos_pct:.0%}; {dd_pct:+.1%} from {curr}{hi:,.2f} high).")
+    else:
+        r3 = (_pt("chk_3_t"), _pt("chk_caution"), "badge-hold", "52-week range unavailable.")
+
+    # 4. Volatility & Heat Check
+    if heat >= 72 or vol > 0.48:
+        r4 = (_pt("chk_4_t"), _pt("chk_flag"), "badge-sell", f"Heat {heat}/100 and {vol:.0%}/yr volatility — size positions conservatively.")
+    elif heat >= 58 or vol > 0.30:
+        r4 = (_pt("chk_4_t"), _pt("chk_caution"), "badge-hold", f"Moderate heat ({heat}/100) and {vol:.0%}/yr annualized swing.")
+    else:
+        r4 = (_pt("chk_4_t"), _pt("chk_pass"), "badge-buy", f"Calm profile (Heat {heat}/100 · {vol:.0%}/yr annualized volatility).")
+
+    verdict = {
+        "known": f"{ticker} trades at {curr}{price:,.2f} ({info['day_chg']:+.2%}) with {vol:.0%}/yr realized volatility and Heat {heat}/100.",
+        "unknown": "Forward earnings revisions, balance-sheet debt, and upcoming catalysts (check Market News).",
+        "next": f"Does {ticker}'s position size in your Portfolio match a {vol:.0%}/yr typical swing?",
+    }
+    return [r1, r2, r3, r4], verdict
 
 
 def sentiment_gauge(score: int) -> go.Figure:
@@ -432,6 +552,25 @@ def main() -> None:
             fc4.markdown(f'<div class="fund-label">Div. Yield</div><div class="fund-val">{f"{fund['div_yield']:.2%}" if fund["div_yield"] else "—"}</div>', unsafe_allow_html=True)
             fc5.markdown(f'<div class="fund-label">52W High</div><div class="fund-val">{f"{curr}{fund['high_52w']:,.2f}" if fund["high_52w"] else "—"}</div>', unsafe_allow_html=True)
             fc6.markdown(f'<div class="fund-label">52W Low</div><div class="fund-val">{f"{curr}{fund['low_52w']:,.2f}" if fund["low_52w"] else "—"}</div>', unsafe_allow_html=True)
+
+        st.markdown("")
+        chk_rows, verdict = build_checklist(pick, info, fund, curr)
+        with st.container(border=True):
+            st.markdown(f"**{_pt('chk_hdr')} — {pick}**")
+            rows_html = "".join(
+                f'<div class="chk-row"><div><div class="chk-title">{r_t}</div><div class="chk-desc">{r_d}</div></div>'
+                f'<span class="badge {r_css}">{r_b}</span></div>'
+                for r_t, r_b, r_css, r_d in chk_rows
+            )
+            st.markdown(rows_html, unsafe_allow_html=True)
+            st.markdown(
+                f'<div class="verdict-box">'
+                f'<strong>{_pt("v_known")}</strong> {verdict["known"]}<br>'
+                f'<strong>{_pt("v_unknown")}</strong> {verdict["unknown"]}<br>'
+                f'<strong>{_pt("v_next")}</strong> {verdict["next"]}'
+                f'</div>',
+                unsafe_allow_html=True,
+            )
 
         st.markdown("")
         with st.container(border=True):
