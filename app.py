@@ -15,11 +15,11 @@ from src.data import MarketData, Portfolio, load_market_data, synthetic_market_d
 from src.i18n import render_sidebar_header, t
 from src.llm import ConstraintParseError, generate_client_memo, parse_constraints, relaxation_suggestions
 from src.optimizer import compute_metrics, current_weights, rebalance, transaction_cost_usd
-from src.schemas import RebalanceConstraints, RebalanceResult, TradeOrder
+from src.schemas import PortfolioMetrics, RebalanceConstraints, RebalanceResult, TradeOrder
 
 # ── Single Page Config at Top ────────────────────────────────────────────────
 st.set_page_config(
-    page_title="Portfolio & Index Rebalancer | Vanguard, SMI, DAX, S&P 500 & Nasdaq",
+    page_title="Portfolio Rebalancer",
     page_icon="⚖️",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -106,7 +106,8 @@ MAX_AMOUNT = 1_000_000_000.0
 MIN_TOTAL = 10.0
 DUST_WEIGHT = 1e-3
 REQUIRED_COLUMNS = ["ticker", "name", "asset_class", "sector", "shares"]
-PRIMARY_BLUE, POSITIVE_GREEN, MUTED_SLATE = "#1A73E8", "#137333", "#9AA0A6"
+PRIMARY, PRIMARY_HOVER, POSITIVE_GREEN, MUTED_SLATE = "#1B4332", "#2D6A4F", "#40916C", "#A8A59C"
+INK, INK_MUTED, LINE = "#111111", "#5E5E5A", "#E3DFD6"
 BASE_DIR = Path(__file__).resolve().parent
 DEFAULT_PORTFOLIO = BASE_DIR / "data" / "default_portfolio.json"
 
@@ -308,10 +309,8 @@ def price_date_label(md: MarketData) -> str:
 
 def _max_drift_pp(tickers: list[str], w_cur: np.ndarray, plan: dict | None) -> float:
     if plan and plan.get("result") and getattr(plan["result"], "trades", None):
-        w_after = np.array(
-            [next((tr.weight_after for tr in plan["result"].trades if tr.ticker == tk), w_cur[i]) for i, tk in enumerate(tickers)],
-            dtype=float,
-        )
+        after = {tr.ticker: tr.weight_after for tr in plan["result"].trades}
+        w_after = np.array([after.get(tk, w_cur[i]) for i, tk in enumerate(tickers)], dtype=float)
         return float(np.max(np.abs(w_cur - w_after)) * 100.0)
     return 0.0
 
@@ -338,145 +337,56 @@ def universe_raw() -> str:
     return st.session_state.get("custom_universe") or _base_portfolio_raw()
 
 
-# ── Unified Clean Sans-Serif Styling ─────────────────────────────────────────
+# ── Styling ──────────────────────────────────────────────────────────────────
 def inject_css(large: bool) -> None:
-    base_size = "17px" if large else "15px"
-    metric_val = "1.65rem" if large else "1.35rem"
+    root = "html { font-size: 18px; }" if large else ""
+    metric_val = "1.65rem" if large else "1.45rem"
     st.markdown(
         f"""
         <style>
-          @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
-
-          html, body, [class*="css"] {{
-            font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-            font-size: {base_size};
-            color: #1F1F1F;
-          }}
-          h1, h2, h3 {{
-            font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
-            font-weight: 600 !important;
-            letter-spacing: -0.02em;
-            color: #1F1F1F;
-          }}
-          .block-container {{ padding-top: 2.2rem; padding-bottom: 3rem; max-width: 1200px; }}
+          {root}
+          h1, h2, h3 {{ font-weight: 650 !important; letter-spacing: -0.02em; }}
+          .block-container {{ padding-top: 4rem; padding-bottom: 3rem; max-width: 1200px; }}
 
           .top-kicker {{
-            font-size: 0.75rem;
-            text-transform: uppercase;
-            letter-spacing: 0.08em;
-            color: #1A73E8;
-            font-weight: 600;
-            margin-bottom: 4px;
+            font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.08em;
+            color: {PRIMARY_HOVER}; font-weight: 700; margin-bottom: 4px;
           }}
-          .top-lead {{
-            margin: 2px 0 6px 0;
-            font-size: 1.02rem;
-            font-weight: 500;
-            color: #1F1F1F;
-            line-height: 1.4;
-          }}
-          .top-sub {{
-            margin: 0;
-            max-width: 820px;
-            line-height: 1.48;
-            color: #5F6368;
-            font-size: 0.9rem;
-          }}
+          .top-lead {{ margin: 2px 0 6px 0; font-size: 1.05rem; font-weight: 500; color: {INK}; line-height: 1.4; }}
+          .top-sub {{ margin: 0; max-width: 820px; line-height: 1.5; color: {INK_MUTED}; font-size: 0.92rem; }}
           .top-meta {{
-            margin-top: 6px;
-            font-size: 0.78rem;
-            color: #5F6368;
-            padding-bottom: 12px;
-            border-bottom: 1px solid #E8EAED;
+            margin-top: 8px; font-size: 0.78rem; color: {INK_MUTED};
+            padding-bottom: 12px; border-bottom: 1px solid {LINE};
           }}
 
           .desk-strip {{
-            display: grid;
-            grid-template-columns: repeat(4, minmax(0, 1fr));
-            gap: 12px;
-            background: #F8F9FA;
-            border: 1px solid #DADCE0;
-            border-radius: 14px;
-            padding: 12px 14px;
-            margin: 12px 0 12px 0;
+            display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px;
+            background: #F3F1EC; border: 1px solid {LINE}; border-radius: 14px;
+            padding: 12px 14px; margin: 12px 0;
           }}
-          .desk-cell {{
-            background: #FFFFFF;
-            border: 1px solid #E8EAED;
-            border-radius: 10px;
-            padding: 10px 14px;
-          }}
-          .desk-lbl {{
-            font-size: 0.71rem;
-            text-transform: uppercase;
-            letter-spacing: 0.04em;
-            color: #5F6368;
-            font-weight: 600;
-          }}
-          .desk-val {{
-            font-size: 1.2rem;
-            font-weight: 700;
-            color: #1F1F1F;
-            margin-top: 2px;
-          }}
-          .desk-sub {{
-            font-size: 0.77rem;
-            color: #5F6368;
-            margin-top: 2px;
-          }}
-          @media (max-width: 820px) {{
-            .desk-strip {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
-          }}
+          .desk-cell {{ background: #FFFFFF; border: 1px solid {LINE}; border-radius: 10px; padding: 10px 14px; }}
+          .desk-lbl {{ font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; color: {INK_MUTED}; font-weight: 700; }}
+          .desk-val {{ font-size: 1.25rem; font-weight: 700; color: {INK}; margin-top: 2px; font-variant-numeric: tabular-nums; }}
+          .desk-sub {{ font-size: 0.78rem; color: {INK_MUTED}; margin-top: 2px; }}
+          @media (max-width: 820px) {{ .desk-strip {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }} }}
 
           div[data-testid="stMetric"] {{
-            background: #FFFFFF;
-            border: 1px solid #DADCE0;
-            border-radius: 12px;
-            padding: 13px 16px;
-            box-shadow: 0 1px 2px rgba(60, 64, 67, 0.05);
+            background: #FFFFFF; border: 1px solid {LINE}; border-radius: 12px;
+            padding: 13px 16px; box-shadow: 0 1px 2px rgba(17, 17, 17, 0.04);
           }}
           div[data-testid="stMetricLabel"] {{
-            font-size: 0.72rem;
-            text-transform: uppercase;
-            letter-spacing: 0.04em;
-            color: #5F6368;
-            font-weight: 600;
+            font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; color: {INK_MUTED}; font-weight: 700;
           }}
-          div[data-testid="stMetricValue"] {{
-            font-size: {metric_val};
-            font-weight: 600;
-            color: #1F1F1F;
-          }}
+          div[data-testid="stMetricValue"] {{ font-size: {metric_val}; font-weight: 650; font-variant-numeric: tabular-nums; }}
 
-          .stButton > button, .stDownloadButton > button {{
-            border-radius: 10px;
-            border: 1px solid #DADCE0;
-            background: #FFFFFF;
-            color: #1F1F1F;
-            font-weight: 500;
-            padding: 0.5rem 0.95rem;
-          }}
-          .stButton > button:hover, .stDownloadButton > button:hover {{
-            border-color: #1A73E8;
-            color: #1A73E8;
-            background: #F8FAFF;
-          }}
-          .stButton > button[kind="primary"] {{
-            background: #1A73E8;
-            color: #FFFFFF;
-            border: 1px solid #1A73E8;
-            font-weight: 600;
-          }}
-          .stButton > button[kind="primary"]:hover {{
-            background: #1557B0;
-            border-color: #1557B0;
-            color: #FFFFFF;
-          }}
-          section[data-testid="stSidebar"] {{ border-right: 1px solid #E8EAED; }}
+          .stButton > button, .stDownloadButton > button {{ border-radius: 10px; font-weight: 500; }}
+          .stButton > button:hover, .stDownloadButton > button:hover {{ border-color: {PRIMARY}; color: {PRIMARY}; }}
+          .stButton > button[kind="primary"] {{ font-weight: 650; }}
+          .stButton > button[kind="primary"]:hover {{ background: {PRIMARY_HOVER}; border-color: {PRIMARY_HOVER}; color: #FFFFFF; }}
+          .stButton > button:focus-visible, .stDownloadButton > button:focus-visible {{ outline: 2px solid {PRIMARY}; outline-offset: 2px; }}
+          section[data-testid="stSidebar"] {{ border-right: 1px solid {LINE}; }}
 
-          @media (max-width: 640px) {{
-            .block-container {{ padding: 1.1rem 0.9rem 2rem; }}
-          }}
+          @media (max-width: 640px) {{ .block-container {{ padding: 3.5rem 0.9rem 2rem; }} }}
         </style>
         """,
         unsafe_allow_html=True,
@@ -524,39 +434,45 @@ def render_desk_overview_strip(
 
 
 # ── Charts ───────────────────────────────────────────────────────────────────
-def bars(title: str, labels: list[str], before: list[float], after: list[float] | None = None) -> go.Figure:
-    fig = go.Figure()
-    fig.add_bar(
-        name="Current" if after is not None else "Now",
-        y=labels,
-        x=before,
-        orientation="h",
-        marker_color=MUTED_SLATE if after is not None else PRIMARY_BLUE,
-        hovertemplate="%{y}: %{x:.1%}<extra>Current</extra>",
-    )
-    if after is not None:
-        fig.add_bar(
-            name="Target",
-            y=labels,
-            x=after,
+@st.cache_resource(max_entries=64, show_spinner=False)
+def _bars_figure(title: str, labels: tuple, before: tuple, after: tuple | None) -> go.Figure:
+    compare = after is not None
+    series = [("Current" if compare else "Now", before, MUTED_SLATE if compare else PRIMARY)]
+    if compare:
+        series.append(("Target", after, POSITIVE_GREEN))
+    top = max([*before, *(after or ())], default=0.0)
+    data = [
+        go.Bar(
+            name=name,
+            y=list(labels),
+            x=list(vals),
             orientation="h",
-            marker_color=POSITIVE_GREEN,
-            hovertemplate="%{y}: %{x:.1%}<extra>Target</extra>",
+            marker_color=color,
+            text=[f"{v:.0%}" if v >= 0.005 else "" for v in vals],
+            textposition="outside",
+            cliponaxis=False,
+            hovertemplate="%{y}: %{x:.1%}<extra>" + name + "</extra>",
         )
-    fig.update_layout(
-        title=dict(text=title, x=0, font=dict(family="Inter, sans-serif", size=15, color="#1F1F1F")),
+        for name, vals, color in series
+    ]
+    layout = dict(
+        title=dict(text=title, x=0, font=dict(size=15)),
         barmode="group",
         bargap=0.25,
-        height=max(270, (32 if after is not None else 22) * len(labels) + 100),
-        paper_bgcolor="#FFFFFF",
-        plot_bgcolor="#FFFFFF",
+        height=max(270, (32 if compare else 22) * len(labels) + 100),
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
         margin=dict(t=56, b=20, l=8, r=12),
-        font=dict(family="Inter, sans-serif", size=12, color="#5F6368"),
-        xaxis=dict(tickformat=".0%", gridcolor="#F1F3F4"),
+        font=dict(size=12, color=INK_MUTED),
+        xaxis=dict(tickformat=".0%", gridcolor="rgba(0,0,0,0.07)", range=[0, max(top * 1.18, 0.05)]),
         yaxis=dict(autorange="reversed", automargin=True),
         legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1.0),
     )
-    return fig
+    return go.Figure(data=data, layout=layout)
+
+
+def bars(title: str, labels: list[str], before: list[float], after: list[float] | None = None) -> go.Figure:
+    return _bars_figure(title, tuple(labels), tuple(before), None if after is None else tuple(after))
 
 
 def show_chart(fig: go.Figure) -> None:
@@ -574,6 +490,53 @@ def allocation_figure(tickers: list[str], w_before: np.ndarray, w_after: np.ndar
 
 
 # ── Sidebar & Holdings Editor ────────────────────────────────────────────────
+def _live_holdings() -> pd.DataFrame:
+    base = st.session_state["holdings"]
+    live = st.session_state.get("holdings_live")
+    return live if live is not None and list(live["Ticker"]) == list(base["Ticker"]) else base
+
+
+def _set_holdings(frame: pd.DataFrame) -> None:
+    st.session_state["holdings"] = frame
+    bump_editor()
+
+
+def _cb_apply_amount(n_assets: int) -> None:
+    cur_w = normalize(clean_amounts(_live_holdings()["You hold"]))
+    base_w = cur_w if cur_w is not None else np.full(n_assets, 1.0 / n_assets)
+    nxt = _live_holdings().copy()
+    nxt["You hold"] = np.round(base_w * float(st.session_state["demo_size"]), 2)
+    _set_holdings(nxt)
+
+
+def _cb_start_zero() -> None:
+    cleared = _live_holdings().copy()
+    cleared["You hold"] = 0.0
+    _set_holdings(cleared)
+
+
+def _cb_pack(universe: pd.DataFrame, w_map: dict[str, float]) -> None:
+    cur_sum = float(clean_amounts(_live_holdings()["You hold"]).sum())
+    _set_holdings(pack_frame(universe, cur_sum if cur_sum >= MIN_TOTAL else float(st.session_state["demo_size"]), w_map))
+
+
+def _cb_scale_targets() -> None:
+    live = _live_holdings()
+    targets = clean_amounts(live["Target %"], 100.0)
+    if targets.sum() <= 0:
+        return
+    fixed = live.copy()
+    fixed["You hold"] = clean_amounts(live["You hold"])
+    fixed["Target %"] = np.round(targets / targets.sum() * 100, 1)
+    _set_holdings(fixed)
+
+
+def _cb_reset_all() -> None:
+    for k in ("custom_universe", "_uploaded_name", "plan", "holdings", "holdings_live", "prompt", "seed_from_shares"):
+        st.session_state.pop(k, None)
+    bump_editor()
+
+
 def sidebar() -> tuple[Settings, "st.delta_generator.DeltaGenerator"]:
     with st.sidebar:
         render_sidebar_header(BASE_DIR)
@@ -629,9 +592,8 @@ def sidebar() -> tuple[Settings, "st.delta_generator.DeltaGenerator"]:
                     raw = up.getvalue().decode()
                     parse_portfolio_json(raw)
                     st.session_state.update(custom_universe=raw, _uploaded_name=up.file_id, seed_from_shares=True)
-                    st.session_state.pop("holdings", None)
-                    st.session_state.pop("plan", None)
-                    st.rerun()
+                    for stale in ("holdings", "holdings_live", "plan"):
+                        st.session_state.pop(stale, None)
                 except ValueError as e:
                     st.error(f"Invalid portfolio file: {e}")
 
@@ -648,11 +610,7 @@ def sidebar() -> tuple[Settings, "st.delta_generator.DeltaGenerator"]:
                 help="Uses simulated price data for offline testing.",
             )
 
-        if st.button(t("reset_all"), width="stretch"):
-            for k in ("custom_universe", "_uploaded_name", "plan", "holdings", "prompt", "seed_from_shares"):
-                st.session_state.pop(k, None)
-            st.session_state["editor_v"] = st.session_state.get("editor_v", 0) + 1
-            st.rerun()
+        st.button(t("reset_all"), width="stretch", on_click=_cb_reset_all)
 
     return Settings(currency, risk, tc, target_yoy, offline, st.session_state.get("quant_mode_toggle", False)), value_slot
 
@@ -695,52 +653,35 @@ def holdings_step(universe: pd.DataFrame, md: MarketData, cfg: Settings) -> pd.D
             hold = pack_frame(universe, 1.0, None)
             hold["You hold"] = np.round(amounts, 2)
             hold["Target %"] = np.round(amounts / max(amounts.sum(), 1e-9) * 100, 1)
+        st.session_state.pop("holdings_live", None)
         st.session_state["holdings"] = hold
         bump_editor()
 
     with st.container(border=True):
         st.subheader(t("step1_title"))
         c1, c2, c3 = st.columns([1.3, 1, 1], vertical_alignment="bottom")
-        size = c1.selectbox(
+        c1.selectbox(
             t("start_amt"),
             DEMO_AMOUNTS,
             index=1,
             key="demo_size",
             format_func=lambda a: f"{DEMO_LABELS[a]} · {money(a / fx_rate(cfg.currency), cfg.currency)}",
         )
-        if c2.button(t("apply_amt"), width="stretch"):
-            cur_amt = clean_amounts(st.session_state["holdings"]["You hold"])
-            cur_w = normalize(cur_amt)
-            base_w = cur_w if cur_w is not None else np.full(len(universe), 1.0 / len(universe))
-            nxt = st.session_state["holdings"].copy()
-            nxt["You hold"] = np.round(base_w * size, 2)
-            st.session_state["holdings"] = nxt
-            bump_editor()
-            st.rerun()
-        if c3.button(t("start_zero"), width="stretch"):
-            cleared = st.session_state["holdings"].copy()
-            cleared["You hold"] = 0.0
-            st.session_state["holdings"] = cleared
-            bump_editor()
-            st.rerun()
+        c2.button(t("apply_amt"), width="stretch", on_click=_cb_apply_amount, args=(len(universe),))
+        c3.button(t("start_zero"), width="stretch", on_click=_cb_start_zero)
 
         st.markdown(f"**{t('starter_hdr')}**")
         p_cols = st.columns(len(STARTER_PACK_KEYS), gap="medium")
         for col, (title_key, desc_key, w_map) in zip(p_cols, STARTER_PACK_KEYS):
             with col:
-                if st.button(t(title_key), width="stretch", key=f"pack_{title_key}"):
-                    cur_sum = float(clean_amounts(st.session_state["holdings"]["You hold"]).sum())
-                    target_total = cur_sum if cur_sum >= MIN_TOTAL else size
-                    st.session_state["holdings"] = pack_frame(universe, target_total, w_map)
-                    bump_editor()
-                    st.rerun()
+                st.button(t(title_key), width="stretch", key=f"pack_{title_key}", on_click=_cb_pack, args=(universe, w_map))
                 st.caption(t(desc_key))
 
         st.caption(
             f"Enter how much you currently hold in **{cfg.currency}** (index ETFs like VT, VOO, QQQ, CSSMI.SW, EXS1.DE or single stocks). "
             f"In **{t('mode_target')}** mode, edit the **Target %** column directly."
         )
-        return st.data_editor(
+        edited = st.data_editor(
             st.session_state["holdings"],
             key=f"holdings_editor_{st.session_state['editor_v']}",
             hide_index=True,
@@ -755,6 +696,8 @@ def holdings_step(universe: pd.DataFrame, md: MarketData, cfg: Settings) -> pd.D
                 "Target %": st.column_config.NumberColumn("Target %", min_value=0.0, max_value=100.0, step=0.5, format="%.1f"),
             },
         )
+        st.session_state["holdings_live"] = edited
+        return edited
 
 
 # ── Results & Baseline Views ─────────────────────────────────────────────────
@@ -804,7 +747,8 @@ def show_infeasible(r: RebalanceResult) -> None:
 
 def trades_frame(r: RebalanceResult, universe: pd.DataFrame, c: RebalanceConstraints | None, md: MarketData, cfg: Settings) -> pd.DataFrame:
     fx = fx_rate(cfg.currency)
-    hist = (md.returns.mean() * 252).to_dict()
+    hist = (md.returns.mean() * 252).to_dict() if cfg.quant else {}
+    meta = universe[["sector", "asset_class"]].to_dict("index")
     return pd.DataFrame(
         [
             {
@@ -815,7 +759,7 @@ def trades_frame(r: RebalanceResult, universe: pd.DataFrame, c: RebalanceConstra
                 "Price": tr.price * fx,
                 "Weight before": tr.weight_before,
                 "Weight after": tr.weight_after,
-                "Why": reason_for(tr, r, c, universe.loc[tr.ticker, "sector"], universe.loc[tr.ticker, "asset_class"]),
+                "Why": reason_for(tr, r, c, meta[tr.ticker]["sector"], meta[tr.ticker]["asset_class"]),
                 "Past 2-yr return / yr": hist.get(tr.ticker, float("nan")),
             }
             for tr in r.trades
@@ -942,8 +886,7 @@ def show_plan(plan: dict, cfg: Settings, universe: pd.DataFrame, md: MarketData,
             st.json(json.loads(plan["constraints"].model_dump_json()) if plan["constraints"] else {"mode": "user-supplied target weights"})
 
 
-def show_baseline(md: MarketData, portfolio: Portfolio, w0: np.ndarray, cfg: Settings, v_usd: float) -> None:
-    m = compute_metrics(w0, md, portfolio)
+def show_baseline(m: PortfolioMetrics, cfg: Settings, v_usd: float) -> None:
     st.subheader(t("baseline_hdr"))
     k1, k2, k3, k4 = st.columns(4)
     k1.metric(t("est_return"), f"{m.annualized_return:+.1%}", delta_color="off")
@@ -1018,8 +961,9 @@ def build_plan(
                 memo = generate_client_memo(result, memo_src)
 
         post = w0.copy()
+        pos_of = {tk: i for i, tk in enumerate(md.tickers)}
         for t_order in result.trades:
-            post[md.tickers.index(t_order.ticker)] = t_order.weight_after
+            post[pos_of[t_order.ticker]] = t_order.weight_after
 
         st.session_state["plan"] = dict(
             result=result,
@@ -1139,13 +1083,7 @@ def main() -> None:
                 st.error("Enter at least one Target % value in the table above.")
             elif abs(t_sum - 100) > 0.05:
                 st.warning(f"Targets sum to {t_sum:.1f}%, not 100%. They will be normalized proportionally.")
-                if c2.button("Scale targets to 100%", width="stretch"):
-                    fixed = st.session_state["holdings"].copy()
-                    fixed["You hold"] = amounts
-                    fixed["Target %"] = np.round(targets / t_sum * 100, 1)
-                    st.session_state["holdings"] = fixed
-                    bump_editor()
-                    st.rerun()
+                c2.button("Scale targets to 100%", width="stretch", on_click=_cb_scale_targets)
             run = st.button(t("build_plan"), type="primary", width="stretch", disabled=t_sum <= 0)
 
     if auto_prompt is not None:
@@ -1160,7 +1098,7 @@ def main() -> None:
             st.warning("Your inputs changed after this plan was generated. Click **Build my plan** to refresh.")
         show_plan(plan, cfg, universe, md, fractional)
     else:
-        show_baseline(md, ref_pf, w0_base, cfg, total_usd)
+        show_baseline(base_m, cfg, total_usd)
 
     with st.expander("How it works & FAQ", expanded=False):
         st.markdown(f"**How it works:** {t('disclaimer_short')}")
