@@ -1,4 +1,4 @@
-"""Live Market Ticker, Visible Heat Gauges & Click-to-Open Chart Modal."""
+"""Live Market Ticker, Fundamentals & Click-to-Open Chart Modal."""
 from __future__ import annotations
 
 import json
@@ -14,7 +14,7 @@ import yfinance as yf
 from src.i18n import get_lang, render_sidebar_header, t
 
 st.set_page_config(
-    page_title="Market Pulse | Heat Gauges & Charts",
+    page_title="Market Pulse | Live Watchlist & Charts",
     page_icon="📈",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -45,7 +45,7 @@ st.markdown(
         background: #FFFFFF;
         border: 1px solid #DADCE0;
         border-radius: 14px;
-        padding: 14px 16px 10px 16px;
+        padding: 15px 17px 13px 17px;
         margin-bottom: 14px;
         box-shadow: 0 1px 2px rgba(60, 64, 67, 0.06);
       }
@@ -61,17 +61,17 @@ st.markdown(
       }
       .tile-sym {
         font-weight: 700;
-        font-size: 1.05rem;
+        font-size: 1.06rem;
         color: #1F1F1F;
       }
       .tile-price-row {
         display: flex;
         align-items: center;
         gap: 8px;
-        margin-top: 4px;
+        margin-top: 6px;
       }
       .tile-price {
-        font-size: 1.32rem;
+        font-size: 1.36rem;
         font-weight: 600;
         color: #1F1F1F;
       }
@@ -106,16 +106,31 @@ st.markdown(
         border-radius: 999px;
       }
       .tile-note {
-        font-size: 0.78rem;
+        font-size: 0.79rem;
         color: #5F6368;
-        margin-top: 5px;
-        line-height: 1.35;
+        margin-top: 6px;
+        line-height: 1.38;
       }
-      .tile-tap-hint {
-        font-size: 0.72rem;
-        color: #1A73E8;
-        font-weight: 500;
-        margin-top: 4px;
+
+      /* Clean compact trigger inside each card */
+      div[data-testid="stVerticalBlock"] > div:has(> div.card-open-marker) + div {
+        margin-top: -46px;
+        margin-bottom: 18px;
+        padding: 0 17px 12px 17px;
+      }
+      div[data-testid="stVerticalBlock"] > div:has(> div.card-open-marker) + div button {
+        border: 1px solid #DADCE0 !important;
+        background: #F8F9FA !important;
+        color: #1A73E8 !important;
+        font-weight: 600 !important;
+        font-size: 0.78rem !important;
+        border-radius: 8px !important;
+        padding: 4px 10px !important;
+        min-height: 0 !important;
+      }
+      div[data-testid="stVerticalBlock"] > div:has(> div.card-open-marker) + div button:hover {
+        background: #E8F0FE !important;
+        border-color: #1A73E8 !important;
       }
 
       .quote-header {
@@ -207,17 +222,16 @@ PULSE_TEXT = {
         "today": "today",
         "as_of": "Updated",
         "active": "active tickers",
-        "click_gauge": "Click heat gauge to open chart & more info",
+        "open_chart": "Chart & info",
         "load_err": "Unable to fetch market quotes right now. Please try again shortly.",
         "sma50": "50-day avg",
         "sma200": "200-day avg",
         "ref_line": "Start / prev. level",
-        "gauge_title": "Heat Gauge · 0 Calm → 100 Hot",
         "for_budget": "for",
-        "r_hot": "Heat {score}/100 · Vol {vol:.0%}/yr, RSI {rsi:.0f} — hot or volatile.",
-        "r_weak": "Below 50 & 200d avg (RSI {rsi:.0f}, Heat {score}/100) — soft trend.",
-        "r_buy": "Above/near 50d avg (Heat {score}/100 · RSI {rsi:.0f}) — steady trend.",
-        "r_watch": "Heat {score}/100 (RSI {rsi:.0f}) — neutral / consolidating.",
+        "r_hot": "Score {score}/100 · Vol {vol:.0%}/yr, RSI {rsi:.0f} — hot or volatile.",
+        "r_weak": "Below 50 & 200d avg (RSI {rsi:.0f}, Score {score}/100) — soft trend.",
+        "r_buy": "Above/near 50d avg (Score {score}/100 · RSI {rsi:.0f}) — steady trend.",
+        "r_watch": "Score {score}/100 (RSI {rsi:.0f}) — neutral / consolidating.",
         "chk_hdr": "Quick Check & Verdict",
         "chk_pass": "PASS",
         "chk_caution": "CAUTION",
@@ -225,7 +239,7 @@ PULSE_TEXT = {
         "chk_1_t": "1 · Trend & Moving Averages",
         "chk_2_t": "2 · Valuation & Earnings",
         "chk_3_t": "3 · 52-Week Range Position",
-        "chk_4_t": "4 · Volatility & Heat Check",
+        "chk_4_t": "4 · Volatility & Momentum",
         "v_known": "What's clear:",
         "v_unknown": "What's missing:",
         "v_next": "Next question:",
@@ -234,17 +248,16 @@ PULSE_TEXT = {
         "today": "heute",
         "as_of": "Stand",
         "active": "Titel aktiv",
-        "click_gauge": "Auf Heat Gauge klicken für Chart & Details",
+        "open_chart": "Chart & Info",
         "load_err": "Aktuell konnten keine Kursdaten geladen werden. Bitte gleich noch einmal versuchen.",
         "sma50": "50-Tage-Schnitt",
         "sma200": "200-Tage-Schnitt",
         "ref_line": "Start-/Vergleichswert",
-        "gauge_title": "Heat Gauge · 0 Ruhig → 100 Heiß",
         "for_budget": "für",
-        "r_hot": "Hitze {score}/100 · Vola {vol:.0%}/J, RSI {rsi:.0f} — überhitzt oder schwankend.",
-        "r_weak": "Unter 50- & 200-Tage-Linie (RSI {rsi:.0f}, Hitze {score}/100) — schwacher Trend.",
-        "r_buy": "Nahe/über 50-Tage-Schnitt (Hitze {score}/100 · RSI {rsi:.0f}) — solider Trend.",
-        "r_watch": "Hitze {score}/100 (RSI {rsi:.0f}) — seitwärts / abwartend.",
+        "r_hot": "Score {score}/100 · Vola {vol:.0%}/J, RSI {rsi:.0f} — überhitzt oder schwankend.",
+        "r_weak": "Unter 50- & 200-Tage-Linie (RSI {rsi:.0f}, Score {score}/100) — schwacher Trend.",
+        "r_buy": "Nahe/über 50-Tage-Schnitt (Score {score}/100 · RSI {rsi:.0f}) — solider Trend.",
+        "r_watch": "Score {score}/100 (RSI {rsi:.0f}) — seitwärts / abwartend.",
         "chk_hdr": "Klartext-Check & Fazit",
         "chk_pass": "SOLIDE",
         "chk_caution": "PRÜFEN",
@@ -252,7 +265,7 @@ PULSE_TEXT = {
         "chk_1_t": "1 · Trend & Gleitende Durchschnitte",
         "chk_2_t": "2 · Bewertung & Gewinn (KGV / EPS)",
         "chk_3_t": "3 · Position in der 52-Wochen-Spanne",
-        "chk_4_t": "4 · Schwankung & Hitze-Check",
+        "chk_4_t": "4 · Schwankung & Momentum",
         "v_known": "Was klar ist:",
         "v_unknown": "Was offen bleibt:",
         "v_next": "Nächste Frage:",
@@ -261,17 +274,16 @@ PULSE_TEXT = {
         "today": "aujourd'hui",
         "as_of": "Mise à jour",
         "active": "titres actifs",
-        "click_gauge": "Cliquer sur la jauge pour graphique & détails",
+        "open_chart": "Graphique & infos",
         "load_err": "Impossible de charger les cours pour le moment. Veuillez réessayer.",
         "sma50": "Moyenne 50 j.",
         "sma200": "Moyenne 200 j.",
         "ref_line": "Niveau de référence",
-        "gauge_title": "Jauge de Chaleur · 0 Calme → 100 Chaud",
         "for_budget": "pour",
-        "r_hot": "Chaleur {score}/100 · Vol {vol:.0%}/an, RSI {rsi:.0f} — chaud ou volatil.",
-        "r_weak": "Sous MM50 & MM200 (RSI {rsi:.0f}, Chaleur {score}/100) — tendance faible.",
-        "r_buy": "Près/au-dessus de la MM50 (Chaleur {score}/100 · RSI {rsi:.0f}) — tendance saine.",
-        "r_watch": "Chaleur {score}/100 (RSI {rsi:.0f}) — consolidation en cours.",
+        "r_hot": "Score {score}/100 · Vol {vol:.0%}/an, RSI {rsi:.0f} — chaud ou volatil.",
+        "r_weak": "Sous MM50 & MM200 (RSI {rsi:.0f}, Score {score}/100) — tendance faible.",
+        "r_buy": "Près/au-dessus de la MM50 (Score {score}/100 · RSI {rsi:.0f}) — tendance saine.",
+        "r_watch": "Score {score}/100 (RSI {rsi:.0f}) — consolidation en cours.",
         "chk_hdr": "Check-list & Verdict Clair",
         "chk_pass": "OK",
         "chk_caution": "NUANCÉ",
@@ -279,7 +291,7 @@ PULSE_TEXT = {
         "chk_1_t": "1 · Tendance & Moyennes Mobiles",
         "chk_2_t": "2 · Valorisation & Bénéfices (P/E)",
         "chk_3_t": "3 · Position sur 52 Semaines",
-        "chk_4_t": "4 · Volatilité & Chaleur",
+        "chk_4_t": "4 · Volatilité & Momentum",
         "v_known": "Ce qui est clair :",
         "v_unknown": "Ce qui manque :",
         "v_next": "Prochaine question :",
@@ -288,17 +300,16 @@ PULSE_TEXT = {
         "today": "hoje",
         "as_of": "Atualizado",
         "active": "ativos monitorados",
-        "click_gauge": "Clique no medidor para gráfico & mais info",
+        "open_chart": "Gráfico & infos",
         "load_err": "Não foi possível carregar as cotações agora. Tente novamente em instantes.",
         "sma50": "Média 50 dias",
         "sma200": "Média 200 dias",
         "ref_line": "Nível de referência",
-        "gauge_title": "Medidor de Calor · 0 Calmo → 100 Quente",
         "for_budget": "para",
-        "r_hot": "Calor {score}/100 · Vol {vol:.0%}/ano, RSI {rsi:.0f} — quente ou instável.",
-        "r_weak": "Abaixo das médias 50d e 200d (RSI {rsi:.0f}, Calor {score}/100) — tendência fraca.",
-        "r_buy": "Perto/acima da média 50d (Calor {score}/100 · RSI {rsi:.0f}) — tendência firme.",
-        "r_watch": "Calor {score}/100 (RSI {rsi:.0f}) — em consolidação.",
+        "r_hot": "Score {score}/100 · Vol {vol:.0%}/ano, RSI {rsi:.0f} — quente ou instável.",
+        "r_weak": "Abaixo das médias 50d e 200d (RSI {rsi:.0f}, Score {score}/100) — tendência fraca.",
+        "r_buy": "Perto/acima da média 50d (Score {score}/100 · RSI {rsi:.0f}) — tendência firme.",
+        "r_watch": "Score {score}/100 (RSI {rsi:.0f}) — em consolidação.",
         "chk_hdr": "Checklist & Veredito Direto",
         "chk_pass": "OK",
         "chk_caution": "ATENÇÃO",
@@ -306,7 +317,7 @@ PULSE_TEXT = {
         "chk_1_t": "1 · Tendência & Médias Móveis",
         "chk_2_t": "2 · Valuation & Lucro (P/L)",
         "chk_3_t": "3 · Posição na Faixa de 52 Semanas",
-        "chk_4_t": "4 · Volatilidade & Calor",
+        "chk_4_t": "4 · Volatilidade & Momentum",
         "v_known": "O que está claro:",
         "v_unknown": "O que falta:",
         "v_next": "Próxima pergunta:",
@@ -494,70 +505,6 @@ def build_checklist(ticker: str, info: dict, fund: dict, curr: str) -> tuple[lis
     return [r1, r2, r3, r4], verdict
 
 
-def mini_heat_gauge(score: int) -> go.Figure:
-    bar_color = "#137333" if score < 35 else ("#E37400" if score < 70 else "#D93025")
-    fig = go.Figure(
-        go.Indicator(
-            mode="gauge+number",
-            value=score,
-            number={"suffix": "/100", "font": {"size": 16, "color": "#1F1F1F", "family": "Inter, sans-serif"}},
-            gauge={
-                "axis": {"range": [0, 100], "tickvals": [0, 50, 100], "tickfont": {"size": 9, "color": "#5F6368"}},
-                "bar": {"color": bar_color, "thickness": 0.30},
-                "bgcolor": "#FFFFFF",
-                "borderwidth": 0,
-                "steps": [
-                    {"range": [0, 35], "color": "#E6F4EA"},
-                    {"range": [35, 70], "color": "#FEF7E0"},
-                    {"range": [70, 100], "color": "#FCE8E6"},
-                ],
-            },
-        )
-    )
-    fig.update_layout(
-        height=112,
-        paper_bgcolor="#FFFFFF",
-        margin=dict(t=8, b=4, l=16, r=16),
-        font=dict(family="Inter, sans-serif"),
-    )
-    return fig
-
-
-def sentiment_gauge(score: int) -> go.Figure:
-    bar_color = "#137333" if score < 35 else ("#E37400" if score < 70 else "#D93025")
-    fig = go.Figure(
-        go.Indicator(
-            mode="gauge+number",
-            value=score,
-            number={"suffix": " / 100", "font": {"size": 22, "color": "#1F1F1F", "family": "Inter, sans-serif"}},
-            gauge={
-                "axis": {"range": [0, 100], "tickwidth": 1, "tickcolor": "#9AA0A6", "tickfont": {"size": 10}},
-                "bar": {"color": bar_color, "thickness": 0.25},
-                "bgcolor": "#FFFFFF",
-                "borderwidth": 0,
-                "steps": [
-                    {"range": [0, 35], "color": "#E6F4EA"},
-                    {"range": [35, 70], "color": "#FEF7E0"},
-                    {"range": [70, 100], "color": "#FCE8E6"},
-                ],
-            },
-        )
-    )
-    fig.update_layout(
-        title=dict(
-            text=_pt("gauge_title"),
-            x=0.5,
-            xanchor="center",
-            font=dict(size=12, color="#5F6368", family="Inter, sans-serif"),
-        ),
-        height=210,
-        paper_bgcolor="#FFFFFF",
-        margin=dict(t=38, b=6, l=22, r=22),
-        font=dict(family="Inter, sans-serif"),
-    )
-    return fig
-
-
 def google_style_chart(ticker: str, info: dict, horizon: str) -> go.Figure:
     days = RANGE_DAYS.get(horizon, 66)
     s = info["series"].tail(days) if days is not None else info["series"]
@@ -733,7 +680,7 @@ def render_inspector_body(pick: str, info: dict, key_prefix: str) -> None:
 
 @st.dialog("Chart & Asset View", width="large")
 def open_asset_modal(pick: str, info: dict) -> None:
-    st.caption(f"{pick} · Heat {info['heat_score']}/100 · {info['signal']}")
+    st.caption(f"{pick} · {info['signal']}")
     render_inspector_body(pick, info, key_prefix=f"modal_{pick}")
 
 
@@ -745,7 +692,7 @@ def main() -> None:
             st.rerun()
 
     st.title(t("nav_pulse"))
-    st.caption(f"{t('pulse_sub')} {_pt('click_gauge')}")
+    st.caption(t("pulse_sub"))
 
     if "watchlist" not in st.session_state:
         st.session_state["watchlist"] = _default_universe_tickers()
@@ -783,10 +730,9 @@ def main() -> None:
     if st.session_state.get("pulse_pick") not in results:
         st.session_state["pulse_pick"] = next(iter(results))
 
-    # Check if a user clicked a card's heat gauge to open the full chart & details modal
-    clicked_sym = st.session_state.pop("_clicked_gauge_sym", None)
-    if clicked_sym and clicked_sym in results:
-        open_asset_modal(clicked_sym, results[clicked_sym])
+    modal_sym = st.session_state.pop("_open_modal_ticker", None)
+    if modal_sym and modal_sym in results:
+        open_asset_modal(modal_sym, results[modal_sym])
 
     run_interval = 60 if auto_refresh else None
 
@@ -808,7 +754,6 @@ def main() -> None:
             chg_cls = "pill-up" if info["day_chg"] >= 0 else "pill-dn"
             arrow = "▲" if info["day_chg"] >= 0 else "▼"
             active_cls = " tile-card-active" if sym == active_sym else ""
-            g_key = f"gauge_{sym}"
             with cols[idx % 3]:
                 st.markdown(
                     f"""
@@ -822,22 +767,15 @@ def main() -> None:
                         <span class="{chg_cls}">{arrow} {info['day_chg']:+.2%}</span>
                       </div>
                       <div class="tile-note">{info['reason']}</div>
-                      <div class="tile-tap-hint">↗ {_pt('click_gauge')}</div>
+                      <div style="height: 36px;"></div>
                     </div>
                     """,
                     unsafe_allow_html=True,
                 )
-                ev = st.plotly_chart(
-                    mini_heat_gauge(info["heat_score"]),
-                    width="stretch",
-                    config={"displayModeBar": False},
-                    key=g_key,
-                    on_select="rerun",
-                    selection_mode=("points",),
-                )
-                if ev and ev.selection and ev.selection.points:
+                st.markdown('<div class="card-open-marker"></div>', unsafe_allow_html=True)
+                if st.button(f"↗ {_pt('open_chart')}", key=f"open_{sym}"):
                     st.session_state["pulse_pick"] = sym
-                    st.session_state["_clicked_gauge_sym"] = sym
+                    st.session_state["_open_modal_ticker"] = sym
                     st.rerun()
 
     render_live_board()
@@ -845,14 +783,7 @@ def main() -> None:
     st.divider()
     st.subheader(t("detail_hdr"))
     pick = st.selectbox(t("pick_asset"), list(results.keys()), key="pulse_pick")
-    info = results[pick]
-
-    g_col, d_col = st.columns([1.0, 2.2], gap="large")
-    with g_col:
-        with st.container(border=True):
-            st.plotly_chart(sentiment_gauge(info["heat_score"]), width="stretch", config={"displayModeBar": False})
-    with d_col:
-        render_inspector_body(pick, info, key_prefix="main_inspector")
+    render_inspector_body(pick, results[pick], key_prefix="main_inspector")
 
     st.caption(f"**Note:** {t('disclaimer_short')}")
 
