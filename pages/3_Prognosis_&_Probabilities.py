@@ -11,6 +11,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from src.data import Portfolio, load_market_data, synthetic_market_data
+from src.i18n import get_lang, render_sidebar_header, t
 from src.optimizer import compute_metrics, current_weights
 
 st.set_page_config(
@@ -46,6 +47,13 @@ DEFAULT_PORTFOLIO = BASE_DIR / "data" / "default_portfolio.json"
 FX_FROM_USD = {"USD": 1.0, "CHF": 0.88, "EUR": 0.92}
 CURRENCY_PREFIX = {"USD": "$", "CHF": "CHF ", "EUR": "€"}
 
+PROG_CHART_LABELS = {
+    "EN": ("90th Percentile (Strong)", "10th Percentile (Rough)", "Median (50th Percentile)", "Years from now", "Simulated Wealth Range"),
+    "DE": ("90. Perzentil (Stark)", "10. Perzentil (Schwach)", "Median (50. Perzentil)", "Jahre ab heute", "Simulierte Vermögensbandbreite"),
+    "FR": ("90e Centile (Favorable)", "10e Centile (Difficile)", "Médiane (50e Centile)", "Années", "Fourchette de Patrimoine Simulée"),
+    "PT": ("90º Percentil (Forte)", "10º Percentil (Difícil)", "Mediana (50º Percentil)", "Anos a partir de hoje", "Faixa de Patrimônio Simulada"),
+}
+
 
 def _money(usd: float, currency: str) -> str:
     v = usd * FX_FROM_USD.get(currency, 1.0)
@@ -58,7 +66,7 @@ def _norm_cdf(z: float) -> float:
     return 0.5 * (1.0 + math.erf(z / math.sqrt(2.0)))
 
 
-@st.cache_data(ttl=3600, show_spinner="Loading market data for simulation...")
+@st.cache_data(ttl=3600, show_spinner=False)
 def _get_market(raw_json: str, offline: bool):
     d = json.loads(raw_json)
     df = pd.DataFrame(d["positions"]).set_index("ticker")
@@ -76,7 +84,6 @@ def _simulate_paths(
     n_sims: int = 1500,
     seed: int = 42,
 ) -> np.ndarray:
-    """Monthly geometric return paths with optional monthly contributions. Shape: (years+1, n_sims)."""
     rng = np.random.default_rng(seed)
     steps = years * 12
     dt = 1.0 / 12.0
@@ -98,19 +105,14 @@ def _simulate_paths(
 
 def main() -> None:
     with st.sidebar:
-        st.page_link("app.py", label="Portfolio", icon=":material/account_balance:")
-        if (BASE_DIR / "pages" / "1_Live_Market_Ticker.py").exists():
-            st.page_link("pages/1_Live_Market_Ticker.py", label="Market Pulse", icon=":material/show_chart:")
-        if (BASE_DIR / "pages" / "2_Market_News.py").exists():
-            st.page_link("pages/2_Market_News.py", label="Market News", icon=":material/newspaper:")
-        st.page_link("pages/3_Prognosis_&_Probabilities.py", label="Prognosis & Odds", icon=":material/trending_up:")
+        render_sidebar_header(BASE_DIR)
 
     st.markdown(
-        """
+        f"""
         <div class="prog-hero">
-          <div class="kicker">Forward Scenarios & Probabilities</div>
-          <h1>Prognosis & Return Probabilities</h1>
-          <p>Explore plausible 1-to-10-year wealth ranges, upside vs. downside spreads, and odds of hitting a target return based on your mix's historical drift and volatility.</p>
+          <div class="kicker">{t('prog_kicker')}</div>
+          <h1>{t('prog_title')}</h1>
+          <p>{t('prog_sub')}</p>
         </div>
         """,
         unsafe_allow_html=True,
@@ -137,24 +139,24 @@ def main() -> None:
     m = compute_metrics(w, md, pf)
 
     with st.container(border=True):
-        st.subheader("Adjust Scenario Assumptions")
+        st.subheader(t("prog_assump"))
         c1, c2, c3, c4 = st.columns(4)
         start_display = c1.number_input(
-            f"Starting balance ({currency})",
+            f"{t('start_bal')} ({currency})",
             min_value=10.0,
             max_value=5_000_000.0,
             value=round(default_start * FX_FROM_USD.get(currency, 1.0), 2),
             step=100.0,
         )
         monthly_display = c2.number_input(
-            f"Monthly contribution ({currency})",
+            f"{t('monthly_add')} ({currency})",
             min_value=0.0,
             max_value=50_000.0,
             value=200.0,
             step=25.0,
         )
-        horizon_yrs = c3.slider("Time horizon (years)", min_value=1, max_value=15, value=5, step=1)
-        goal_cagr = c4.slider("Annualized return goal (%)", min_value=2.0, max_value=20.0, value=8.0, step=0.5) / 100.0
+        horizon_yrs = c3.slider(t("horizon_yrs"), min_value=1, max_value=15, value=5, step=1)
+        goal_cagr = c4.slider(t("goal_cagr"), min_value=2.0, max_value=20.0, value=8.0, step=0.5) / 100.0
 
     start_usd = start_display / FX_FROM_USD.get(currency, 1.0)
     monthly_usd = monthly_display / FX_FROM_USD.get(currency, 1.0)
@@ -170,7 +172,6 @@ def main() -> None:
     end_vals = paths[-1]
     prob_beat_contrib = float(np.mean(end_vals > contributed_usd))
 
-    # Compounded target value with monthly additions approximation
     r_m = goal_cagr / 12.0
     n_m = horizon_yrs * 12
     if abs(r_m) < 1e-9:
@@ -179,16 +180,16 @@ def main() -> None:
         goal_val_usd = start_usd * ((1.0 + r_m) ** n_m) + monthly_usd * (((1.0 + r_m) ** n_m - 1.0) / r_m)
     prob_hit_goal = float(np.mean(end_vals >= goal_val_usd))
 
-    # 1-year normal-approximation probability check
     z_1y = (goal_cagr - exp_ret) / max(ann_vol, 1e-6)
     prob_1y_goal = 1.0 - _norm_cdf(z_1y)
 
     k1, k2, k3, k4 = st.columns(4)
-    k1.metric(f"Median in {horizon_yrs} yr", _money(float(p50[-1]), currency), f"Total put in: {_money(contributed_usd, currency)}", delta_color="off")
-    k2.metric("10th–90th pct range", f"{_money(float(p10[-1]), currency)} – {_money(float(p90[-1]), currency)}", "80% simulated band", delta_color="off")
-    k3.metric(f"Odds > total put in ({horizon_yrs}y)", f"{prob_beat_contrib:.0%}", "Simulated paths", delta_color="off")
-    k4.metric(f"Odds of {goal_cagr:.1%}/yr goal", f"{prob_hit_goal:.0%}", f"1-yr odds: {prob_1y_goal:.0%}", delta_color="off")
+    k1.metric(f"{t('median_in')} {horizon_yrs}y", _money(float(p50[-1]), currency), f"Total: {_money(contributed_usd, currency)}", delta_color="off")
+    k2.metric(t("range_10_90"), f"{_money(float(p10[-1]), currency)} – {_money(float(p90[-1]), currency)}", "80% band", delta_color="off")
+    k3.metric(f"{t('odds_beat')} ({horizon_yrs}y)", f"{prob_beat_contrib:.0%}", delta_color="off")
+    k4.metric(f"{t('odds_goal')} ({goal_cagr:.1%})", f"{prob_hit_goal:.0%}", f"1y: {prob_1y_goal:.0%}", delta_color="off")
 
+    lbl_p90, lbl_p10, lbl_p50, lbl_x, lbl_title = PROG_CHART_LABELS.get(get_lang(), PROG_CHART_LABELS["EN"])
     years_axis = list(range(horizon_yrs + 1))
     fx = FX_FROM_USD.get(currency, 1.0)
     fig = go.Figure()
@@ -197,7 +198,7 @@ def main() -> None:
             x=years_axis,
             y=p90 * fx,
             mode="lines",
-            name="90th Percentile (Strong)",
+            name=lbl_p90,
             line=dict(color="#1B4332", width=1.5, dash="dash"),
         )
     )
@@ -206,7 +207,7 @@ def main() -> None:
             x=years_axis,
             y=p10 * fx,
             mode="lines",
-            name="10th Percentile (Rough)",
+            name=lbl_p10,
             line=dict(color="#9B2226", width=1.5, dash="dash"),
             fill="tonexty",
             fillcolor="rgba(27, 67, 50, 0.12)",
@@ -217,19 +218,19 @@ def main() -> None:
             x=years_axis,
             y=p50 * fx,
             mode="lines+markers",
-            name="Median (50th Percentile)",
+            name=lbl_p50,
             line=dict(color="#111111", width=2.8),
         )
     )
     fig.update_layout(
         title=dict(
-            text=f"Simulated Wealth Range Over {horizon_yrs} Year(s) ({currency})",
+            text=f"{lbl_title} ({horizon_yrs}y · {currency})",
             font=dict(family="Newsreader, Georgia, serif", size=18, color="#111111"),
         ),
         height=380,
         paper_bgcolor="#FFFFFF",
         plot_bgcolor="#FFFFFF",
-        xaxis=dict(title="Years from now", dtick=1, showgrid=False, linecolor="#E5E2DC"),
+        xaxis=dict(title=lbl_x, dtick=1, showgrid=False, linecolor="#E5E2DC"),
         yaxis=dict(title=currency, gridcolor="#F0EDE6"),
         legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1.0),
         margin=dict(t=64, b=36, l=16, r=16),
@@ -240,9 +241,9 @@ def main() -> None:
         st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
 
     st.caption(
-        f"**Model inputs:** Historical annualized return estimate **{exp_ret:+.1%}** and annualized volatility **{ann_vol:.1%}** "
-        f"across {len(md.tickers)} holdings (1,500 simulated paths). Past performance and normal-return simulations do not guarantee future results."
+        f"**Model inputs:** {exp_ret:+.1%}/yr drift · {ann_vol:.1%}/yr volatility · {len(md.tickers)} holdings (1,500 simulated paths). {t('disclaimer_short')}"
     )
 
 
-main()
+if __name__ == "__main__":
+    main()
