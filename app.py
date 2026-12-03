@@ -4,7 +4,9 @@ from __future__ import annotations
 import json
 import math
 from dataclasses import dataclass
-from pathlib import Path"""Portfolio Rebalancing Calculator (Streamlit). Run: streamlit run app.py"""
+from pathlib import Path
+
+"""Portfolio Rebalancing Calculator (Streamlit). Run: streamlit run app.py"""
 from __future__ import annotations
 
 import json
