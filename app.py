@@ -16,43 +16,74 @@ from src.llm import ConstraintParseError, generate_client_memo, parse_constraint
 from src.optimizer import compute_metrics, current_weights, rebalance, transaction_cost_usd
 from src.schemas import RebalanceConstraints, RebalanceResult, TradeOrder
 
-# ── SEO-Optimized Page Config (single call at top) ───────────────────────────
+# ── Single Page Config at Top ────────────────────────────────────────────────
 st.set_page_config(
-    page_title="Portfolio Rebalancing Calculator | Free AI & Math Optimizer",
+    page_title="Portfolio & Index Rebalancer | Vanguard, SMI, DAX, S&P 500 & Nasdaq",
     page_icon="⚖️",
     layout="wide",
     initial_sidebar_state="expanded",
-    menu_items={"About": "Portfolio rebalancing calculator. Educational tool, not financial advice."},
+    menu_items={"About": "Educational index & portfolio rebalancing tool — not financial advice."},
 )
+
+STARTER_PACKS = {
+    "Steady Core (Calmer Ride)": {
+        "desc": "More bonds & gold + world/SMI trackers so drops feel milder.",
+        "weights": {
+            "VT": 0.30,
+            "CSSMI.SW": 0.20,
+            "BND": 0.35,
+            "GLD": 0.15,
+        },
+    },
+    "Balanced World & DACH": {
+        "desc": "Broad global + S&P 500 + Swiss SMI + German DAX with a bond cushion.",
+        "weights": {
+            "VT": 0.30,
+            "VOO": 0.25,
+            "CSSMI.SW": 0.15,
+            "EXS1.DE": 0.15,
+            "BND": 0.15,
+        },
+    },
+    "Higher Margin (Growth & Tech)": {
+        "desc": "Tilts toward Nasdaq 100, S&P 500 & Emerging Markets for higher upside—expect bigger swings.",
+        "weights": {
+            "QQQ": 0.30,
+            "VOO": 0.35,
+            "VT": 0.20,
+            "EEM": 0.15,
+        },
+    },
+}
 
 EXAMPLES = [
     (
-        "Steady Growth · Cap Tech at 15%",
-        "Cap Technology at 15% and keep turnover under 20%",
-        "Limits tech concentration while keeping trading activity low.",
+        "Cap Nasdaq / Tech at 20%",
+        "Cap US Tech & Growth at 20% and keep turnover under 25%",
+        "Prevents one growth engine from dominating your mix.",
     ),
     (
-        "Calmer Mix · Drop XOM & Bonds ≥ 35%",
-        "Exclude XOM and increase Fixed Income to at least 35%",
-        "Removes Exxon Mobil and shifts at least 35% into bonds.",
+        "Boost Bonds to ≥ 30%",
+        "Increase Fixed Income to at least 30%",
+        "Adds a steadier cushion if stocks pull back.",
     ),
     (
         "Stress Test · Conflicting Rules",
         "Cut volatility with max 5% per position and 5% turnover",
-        "Shows how the solver flags impossible rules and suggests fixes.",
+        "Shows when rules conflict and how to loosen them.",
     ),
 ]
 
 MODE_GOAL, MODE_TARGET = "Describe my goal", "Use my own target %"
 FX_FROM_USD = {"USD": 1.0, "CHF": 0.88, "EUR": 0.92}
 CURRENCY_PREFIX = {"USD": "$", "CHF": "CHF ", "EUR": "€"}
-DEMO_AMOUNTS = [10.0, 100.0, 1_000.0, 25_000.0, 250_000.0]
+DEMO_AMOUNTS = [500.0, 2_500.0, 10_000.0, 25_000.0, 100_000.0]
 DEMO_LABELS = {
-    10.0: "First steps",
-    100.0: "Starter",
-    1_000.0: "Student",
+    500.0: "First steps",
+    2_500.0: "Starter",
+    10_000.0: "Building",
     25_000.0: "Everyday saver",
-    250_000.0: "Retirement",
+    100_000.0: "Long-term",
 }
 
 REF_VALUE = 2_000_000.0
@@ -213,7 +244,7 @@ def reason_for(t: TradeOrder, r: RebalanceResult, c: RebalanceConstraints | None
             return f"Trims a position above your {c.max_single_position_weight:.0%} limit"
         if pre.asset_class_exposures.get(asset_class, 0) > c.asset_class_bounds.get(asset_class, (0, 1))[1] + 1e-9:
             return f"Brings {asset_class} under your maximum"
-        return "Funds better risk-adjusted buys"
+        return "Funds higher-upside or better-balanced index buys"
     if pre.asset_class_exposures.get(asset_class, 1) < c.asset_class_bounds.get(asset_class, (0, 1))[0] - 1e-9:
         return f"Raises {asset_class} toward your minimum"
     return "Improves risk-adjusted return within your limits"
@@ -261,7 +292,7 @@ def price_date_label(md: MarketData) -> str:
 
 
 # ── Caching ──────────────────────────────────────────────────────────────────
-@st.cache_data(ttl=3600, show_spinner="Loading latest market prices...")
+@st.cache_data(ttl=3600, show_spinner="Loading latest index & market prices...")
 def load_md(universe_json: str, offline: bool) -> MarketData:
     df, bench = parse_portfolio_json(universe_json)
     pf = Portfolio(df, bench)
@@ -327,7 +358,7 @@ def inject_css(large: bool) -> None:
             padding: 0;
             color: #FAF9F6 !important;
           }}
-          .hero p {{ margin: 0; max-width: 740px; line-height: 1.5; color: rgba(250, 249, 246, 0.9); }}
+          .hero p {{ margin: 0; max-width: 760px; line-height: 1.5; color: rgba(250, 249, 246, 0.92); }}
           .hero .meta {{ margin-top: 12px; font-size: 0.78rem; color: rgba(250, 249, 246, 0.74); }}
 
           div[data-testid="stMetric"] {{
@@ -424,7 +455,7 @@ def show_chart(fig: go.Figure) -> None:
 def allocation_figure(tickers: list[str], w_before: np.ndarray, w_after: np.ndarray) -> go.Figure:
     idx = [i for i in np.argsort(-np.maximum(w_before, w_after)) if max(w_before[i], w_after[i]) > 5e-4]
     return bars(
-        "Current vs. Target Allocation (by holding)",
+        "Current vs. Target Allocation (by Index / Fund)",
         [tickers[i] for i in idx],
         [float(w_before[i]) for i in idx],
         [float(w_after[i]) for i in idx],
@@ -438,6 +469,8 @@ def _render_nav() -> None:
         st.page_link("pages/1_Live_Market_Ticker.py", label="Market Pulse", icon=":material/show_chart:")
     if (BASE_DIR / "pages" / "2_Market_News.py").exists():
         st.page_link("pages/2_Market_News.py", label="Market News", icon=":material/newspaper:")
+    if (BASE_DIR / "pages" / "3_Prognosis_&_Probabilities.py").exists():
+        st.page_link("pages/3_Prognosis_&_Probabilities.py", label="Prognosis & Odds", icon=":material/trending_up:")
     st.divider()
 
 
@@ -524,16 +557,26 @@ def sidebar() -> tuple[Settings, "st.delta_generator.DeltaGenerator"]:
     return Settings(currency, risk, tc, target_yoy, offline, st.session_state.get("quant_mode_toggle", False)), value_slot
 
 
-def demo_frame(universe: pd.DataFrame, total: float) -> pd.DataFrame:
-    px = universe["ref_price"] if "ref_price" in universe else pd.Series(1.0, index=universe.index)
-    val = universe["shares"] * px
-    w = val / val.sum() if val.sum() > 0 else pd.Series(1.0 / len(universe), index=universe.index)
+def pack_frame(universe: pd.DataFrame, total: float, pack_name: str | None) -> pd.DataFrame:
+    if pack_name and pack_name in STARTER_PACKS:
+        w_map = STARTER_PACKS[pack_name]["weights"]
+        w = np.array([w_map.get(t, 0.0) for t in universe.index], dtype=float)
+        if w.sum() <= 0:
+            w = np.full(len(universe), 1.0 / len(universe))
+        else:
+            w = w / w.sum()
+    else:
+        px = universe["ref_price"] if "ref_price" in universe else pd.Series(1.0, index=universe.index)
+        val = universe["shares"] * px
+        w = val.to_numpy(float)
+        w = w / w.sum() if w.sum() > 0 else np.full(len(universe), 1.0 / len(universe))
+
     return pd.DataFrame(
         {
             "Ticker": universe.index,
             "Name": universe["name"].values,
-            "You hold": np.round(w.to_numpy() * total, 2),
-            "Target %": np.round(w.to_numpy() * 100, 1),
+            "You hold": np.round(w * total, 2),
+            "Target %": np.round(w * 100, 1),
         }
     )
 
@@ -546,52 +589,69 @@ def holdings_step(universe: pd.DataFrame, md: MarketData, cfg: Settings) -> pd.D
     st.session_state.setdefault("editor_v", 0)
     hold = st.session_state.get("holdings")
     if hold is None or set(hold["Ticker"]) != set(universe.index):
-        hold = demo_frame(universe, 100.0)
+        hold = pack_frame(universe, 2_500.0, "Balanced World & DACH")
         if st.session_state.pop("seed_from_shares", False):
             amounts = universe["shares"].to_numpy(float) * md.prices.loc[universe.index].to_numpy(float) * fx_rate(cfg.currency)
-            hold = demo_frame(universe, 1.0)
+            hold = pack_frame(universe, 1.0, None)
             hold["You hold"] = np.round(amounts, 2)
             hold["Target %"] = np.round(amounts / max(amounts.sum(), 1e-9) * 100, 1)
         st.session_state["holdings"] = hold
         bump_editor()
 
     with st.container(border=True):
-        st.subheader("1 · What do you hold?")
+        st.subheader("1 · Choose an Index Starter or Enter Your Holdings")
         c1, c2, c3 = st.columns([1.3, 1, 1], vertical_alignment="bottom")
         size = c1.selectbox(
-            "Demo portfolio size",
+            "Starting / demo amount",
             DEMO_AMOUNTS,
             index=1,
             key="demo_size",
             format_func=lambda a: f"{DEMO_LABELS[a]} · {money(a / fx_rate(cfg.currency), cfg.currency)}",
         )
-        if c2.button("Load demo portfolio", use_container_width=True):
-            st.session_state["holdings"] = demo_frame(universe, size)
+        if c2.button("Apply amount to mix", use_container_width=True):
+            cur_amt = clean_amounts(st.session_state["holdings"]["You hold"])
+            cur_w = normalize(cur_amt)
+            base_w = cur_w if cur_w is not None else np.full(len(universe), 1.0 / len(universe))
+            nxt = st.session_state["holdings"].copy()
+            nxt["You hold"] = np.round(base_w * size, 2)
+            st.session_state["holdings"] = nxt
             bump_editor()
             st.rerun()
-        if c3.button("Clear amounts", use_container_width=True):
+        if c3.button("Start from 0 (fresh cash)", use_container_width=True):
             cleared = st.session_state["holdings"].copy()
             cleared["You hold"] = 0.0
             st.session_state["holdings"] = cleared
             bump_editor()
             st.rerun()
 
+        st.markdown("**Quick Index Starter Mixes (Vanguard, SMI, DAX, S&P 500, Nasdaq 100):**")
+        p_cols = st.columns(len(STARTER_PACKS), gap="medium")
+        for col, (p_name, p_info) in zip(p_cols, STARTER_PACKS.items()):
+            with col:
+                if st.button(p_name, use_container_width=True, key=f"pack_{p_name}"):
+                    cur_sum = float(clean_amounts(st.session_state["holdings"]["You hold"]).sum())
+                    target_total = cur_sum if cur_sum >= MIN_TOTAL else size
+                    st.session_state["holdings"] = pack_frame(universe, target_total, p_name)
+                    bump_editor()
+                    st.rerun()
+                st.caption(p_info["desc"])
+
         st.caption(
-            f"Enter how much you currently hold in **{cfg.currency}**. "
-            "In **Use my own target %** mode, set your desired Target % in the right column."
+            f"Enter how much you currently hold in **{cfg.currency}** (including index ETFs like VT, VOO, QQQ, CSSMI.SW, EXS1.DE). "
+            "In **Use my own target %** mode, edit the **Target %** column directly."
         )
         return st.data_editor(
             st.session_state["holdings"],
             key=f"holdings_editor_{st.session_state['editor_v']}",
             hide_index=True,
             use_container_width=True,
-            height=min(36 * (len(universe) + 1) + 3, 520),
+            height=min(36 * (len(universe) + 1) + 3, 460),
             disabled=["Ticker", "Name"],
             column_order=["Ticker", "Name", "You hold", "Target %"],
             column_config={
                 "Ticker": st.column_config.TextColumn("Ticker", width="small"),
-                "Name": st.column_config.TextColumn("Name", width="medium"),
-                "You hold": st.column_config.NumberColumn("You hold", min_value=0.0, max_value=MAX_AMOUNT, step=1.0, format="%.2f"),
+                "Name": st.column_config.TextColumn("Index / Fund Name", width="medium"),
+                "You hold": st.column_config.NumberColumn("You hold", min_value=0.0, max_value=MAX_AMOUNT, step=10.0, format="%.2f"),
                 "Target %": st.column_config.NumberColumn("Target %", min_value=0.0, max_value=100.0, step=0.5, format="%.1f"),
             },
         )
@@ -734,7 +794,7 @@ def show_plan(plan: dict, cfg: Settings, universe: pd.DataFrame, md: MarketData,
         with c1:
             show_chart(
                 bars(
-                    "Sectors",
+                    "Regions & Focus",
                     sorted(a.sector_exposures),
                     [a.sector_exposures[k] for k in sorted(a.sector_exposures)],
                     [b.sector_exposures.get(k, 0) for k in sorted(a.sector_exposures)],
@@ -785,14 +845,16 @@ def show_plan(plan: dict, cfg: Settings, universe: pd.DataFrame, md: MarketData,
 
 def show_baseline(md: MarketData, portfolio: Portfolio, w0: np.ndarray, cfg: Settings, v_usd: float) -> None:
     m = compute_metrics(w0, md, portfolio)
-    st.subheader("Your portfolio today")
-    k1, k2, k3 = st.columns(3)
-    k1.metric("Typical yearly swing", f"±{money(v_usd * m.annualized_volatility, cfg.currency)}", f"{m.annualized_volatility:.1%} volatility", delta_color="off")
-    k2.metric("1-yr profit odds", f"{prob_above(0.0, m.annualized_return, m.annualized_volatility):.0%}", delta_color="off")
-    k3.metric("Top-5 holdings", f"{m.top_5_concentration:.0%}")
+    st.subheader("Your index mix today — Return vs. Swing Tradeoff")
+    k1, k2, k3, k4 = st.columns(4)
+    k1.metric("Model est. yearly return", f"{m.annualized_return:+.1%}", "Higher upside vs. risk", delta_color="off")
+    k2.metric("Typical yearly swing", f"±{money(v_usd * m.annualized_volatility, cfg.currency)}", f"{m.annualized_volatility:.1%} volatility", delta_color="off")
+    k3.metric("1-yr profit odds", f"{prob_above(0.0, m.annualized_return, m.annualized_volatility):.0%}", delta_color="off")
+    k4.metric("Top-5 concentration", f"{m.top_5_concentration:.0%}")
+
     c1, c2 = st.columns(2, gap="large")
     with c1:
-        show_chart(bars("Sectors", sorted(m.sector_exposures), [m.sector_exposures[k] for k in sorted(m.sector_exposures)]))
+        show_chart(bars("Regions & Focus", sorted(m.sector_exposures), [m.sector_exposures[k] for k in sorted(m.sector_exposures)]))
     with c2:
         show_chart(bars("Asset classes", sorted(m.asset_class_exposures), [m.asset_class_exposures[k] for k in sorted(m.asset_class_exposures)]))
 
@@ -891,10 +953,10 @@ def main() -> None:
     st.markdown(
         """
         <div class="hero">
-          <div class="kicker">Portfolio Rebalancing Calculator · Quiet Luxury Edition</div>
-          <h1>Rebalance your portfolio in plain English</h1>
-          <p>Built for everyday investors, students, and retirees. <strong>1.</strong> Enter what you hold. <strong>2.</strong> State a goal or target %. <strong>3.</strong> Get exact Buy/Sell moves and risk odds.</p>
-          <div class="meta">Deterministic convex solver · Long-only (no shorting) · Historical market estimates</div>
+          <div class="kicker">Index & Portfolio Rebalancer · Vanguard, SMI, DAX, S&P 500 & Nasdaq</div>
+          <h1>Start with simple index funds — and see how higher margin trades off against risk</h1>
+          <p><strong>1.</strong> Pick an index starter mix or type what you hold. <strong>2.</strong> Choose a goal or set target %. <strong>3.</strong> See exact Buy/Sell moves, risk swings, and 1-to-10-year probability ranges.</p>
+          <div class="meta">Deterministic convex solver · Long-only (no shorting) · Historical index data</div>
         </div>
         """,
         unsafe_allow_html=True,
@@ -919,10 +981,14 @@ def main() -> None:
     value_slot.metric("Portfolio Value", money(total_usd, cfg.currency))
 
     if total_amt < MIN_TOTAL:
-        st.error(f"Enter at least {MIN_TOTAL:,.0f} {cfg.currency} across your holdings or click **Load demo portfolio**.")
+        st.error(f"Enter at least {MIN_TOTAL:,.0f} {cfg.currency} across your holdings or pick an Index Starter above.")
         st.stop()
 
     weights = normalize(amounts)
+    st.session_state["active_weights"] = weights.tolist()
+    st.session_state["active_tickers"] = list(universe.index)
+    st.session_state["active_total_usd"] = total_usd
+
     st.session_state.setdefault("fractional", total_usd < 10_000)
     fractional = st.toggle("Fractional shares enabled", key="fractional", help="Use exact dollar/fractional amounts vs. whole shares.")
 
@@ -930,7 +996,7 @@ def main() -> None:
     run = False
     manual_json = ""
     with st.container(border=True):
-        st.subheader("2 · What do you want to do?")
+        st.subheader("2 · Shape Your Mix or Goal")
         mode = st.radio("Mode", [MODE_GOAL, MODE_TARGET], horizontal=True, key="mode", label_visibility="collapsed")
         if mode == MODE_GOAL:
             cols = st.columns(len(EXAMPLES), gap="medium")
@@ -944,7 +1010,7 @@ def main() -> None:
                 "Or write your own goal",
                 key="prompt",
                 height=76,
-                placeholder="Example: Cap Technology at 15%, sell XOM, and keep turnover under 20%",
+                placeholder="Example: Keep US Tech & Growth under 20% and put at least 25% into Bonds",
             )
             if cfg.quant and st.checkbox("Skip AI: enter rules as JSON", key="manual"):
                 manual_json = st.text_area("Constraints JSON", height=130, key="manual_json", value=RebalanceConstraints().model_dump_json(indent=2))
@@ -985,7 +1051,8 @@ def main() -> None:
 
     with st.expander("How it works & FAQ", expanded=False):
         st.markdown(
-            "**How it works:** AI only translates plain-English goals into rules and writes the summary; `cvxpy` solves the exact optimization math. "
+            "**How it works:** Pick a familiar index mix (like Vanguard World/S&P 500, Nasdaq 100, Swiss SMI, or German DAX), "
+            "describe a rule in plain English or set target %, and see exact trades plus historical risk/return estimates. "
             "**Disclaimer:** Educational tool only—not financial, tax, or investment advice."
         )
 
