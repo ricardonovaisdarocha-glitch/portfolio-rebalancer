@@ -106,7 +106,7 @@ MAX_AMOUNT = 1_000_000_000.0
 MIN_TOTAL = 10.0
 DUST_WEIGHT = 1e-3
 REQUIRED_COLUMNS = ["ticker", "name", "asset_class", "sector", "shares"]
-OBSIDIAN, FOREST, MUTED = "#1D1D1F", "#1B4332", "#8C8577"
+PRIMARY_BLUE, POSITIVE_GREEN, MUTED_SLATE = "#1A73E8", "#137333", "#9AA0A6"
 BASE_DIR = Path(__file__).resolve().parent
 DEFAULT_PORTFOLIO = BASE_DIR / "data" / "default_portfolio.json"
 
@@ -338,53 +338,61 @@ def universe_raw() -> str:
     return st.session_state.get("custom_universe") or _base_portfolio_raw()
 
 
-# ── Quiet-Luxury & Desk Strip Styling ────────────────────────────────────────
+# ── Google Finance / Robinhood Clean Sans-Serif Styling ──────────────────────
 def inject_css(large: bool) -> None:
-    base_size = "18px" if large else "15px"
-    metric_val = "1.7rem" if large else "1.4rem"
+    base_size = "17px" if large else "15px"
+    metric_val = "1.65rem" if large else "1.35rem"
     st.markdown(
         f"""
         <style>
-          @import url('https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500&family=Inter:wght@400;500;600&display=swap');
+          @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
 
           html, body, [class*="css"] {{
-            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
             font-size: {base_size};
+            color: #1F1F1F;
           }}
           h1, h2, h3 {{
-            font-family: 'Newsreader', Georgia, serif !important;
-            font-weight: 500 !important;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
+            font-weight: 600 !important;
             letter-spacing: -0.02em;
-            color: #111111;
+            color: #1F1F1F;
           }}
-          .block-container {{ padding-top: 2.4rem; padding-bottom: 3rem; max-width: 1180px; }}
+          .block-container {{ padding-top: 2.1rem; padding-bottom: 3rem; max-width: 1200px; }}
 
-          .hero {{
-            background: linear-gradient(135deg, #132A1E 0%, #1B4332 60%, #24523E 100%);
-            color: #FAF9F6;
-            border-radius: 18px;
-            padding: 26px 30px;
-            margin-bottom: 1.2rem;
-            border: 1px solid rgba(200, 169, 110, 0.25);
-            box-shadow: 0 10px 28px rgba(20, 42, 30, 0.12);
+          .top-header {{
+            padding: 4px 0 14px 0;
+            border-bottom: 1px solid #E8EAED;
+            margin-bottom: 14px;
           }}
-          .hero .kicker {{
-            font-size: 0.74rem;
+          .top-kicker {{
+            font-size: 0.75rem;
             text-transform: uppercase;
-            letter-spacing: 0.14em;
-            color: #C8A96E;
+            letter-spacing: 0.08em;
+            color: #1A73E8;
             font-weight: 600;
-            margin-bottom: 6px;
+            margin-bottom: 4px;
           }}
-          .hero h1 {{
-            font-size: clamp(1.6rem, 3vw, 2.25rem);
-            line-height: 1.15;
-            margin: 0 0 8px;
-            padding: 0;
-            color: #FAF9F6 !important;
+          .top-title {{
+            font-size: clamp(1.5rem, 2.6vw, 2.05rem);
+            font-weight: 700;
+            letter-spacing: -0.03em;
+            line-height: 1.18;
+            color: #1F1F1F;
+            margin: 0 0 6px 0;
           }}
-          .hero p {{ margin: 0; max-width: 740px; line-height: 1.5; color: rgba(250, 249, 246, 0.9); }}
-          .hero .meta {{ margin-top: 12px; font-size: 0.78rem; color: rgba(250, 249, 246, 0.74); }}
+          .top-sub {{
+            margin: 0;
+            max-width: 780px;
+            line-height: 1.48;
+            color: #5F6368;
+            font-size: 0.94rem;
+          }}
+          .top-meta {{
+            margin-top: 8px;
+            font-size: 0.78rem;
+            color: #5F6368;
+          }}
 
           .desk-strip {{
             display: grid;
@@ -393,7 +401,7 @@ def inject_css(large: bool) -> None:
             background: #F8F9FA;
             border: 1px solid #DADCE0;
             border-radius: 14px;
-            padding: 14px 16px;
+            padding: 12px 14px;
             margin: 10px 0 12px 0;
           }}
           .desk-cell {{
@@ -403,20 +411,20 @@ def inject_css(large: bool) -> None:
             padding: 10px 14px;
           }}
           .desk-lbl {{
-            font-size: 0.72rem;
+            font-size: 0.71rem;
             text-transform: uppercase;
             letter-spacing: 0.04em;
             color: #5F6368;
             font-weight: 600;
           }}
           .desk-val {{
-            font-size: 1.18rem;
+            font-size: 1.2rem;
             font-weight: 700;
             color: #1F1F1F;
             margin-top: 2px;
           }}
           .desk-sub {{
-            font-size: 0.78rem;
+            font-size: 0.77rem;
             color: #5F6368;
             margin-top: 2px;
           }}
@@ -426,48 +434,52 @@ def inject_css(large: bool) -> None:
 
           div[data-testid="stMetric"] {{
             background: #FFFFFF;
-            border: 1px solid #E5E2DC;
-            border-top: 3px solid #1B4332;
-            border-radius: 14px;
-            padding: 14px 18px;
-            box-shadow: 0 2px 6px rgba(17, 17, 17, 0.03);
+            border: 1px solid #DADCE0;
+            border-radius: 12px;
+            padding: 13px 16px;
+            box-shadow: 0 1px 2px rgba(60, 64, 67, 0.05);
           }}
           div[data-testid="stMetricLabel"] {{
-            font-size: 0.74rem;
+            font-size: 0.72rem;
             text-transform: uppercase;
-            letter-spacing: 0.05em;
-            color: #6E6A63;
+            letter-spacing: 0.04em;
+            color: #5F6368;
+            font-weight: 600;
           }}
           div[data-testid="stMetricValue"] {{
             font-size: {metric_val};
-            font-weight: 500;
-            color: #111111;
+            font-weight: 600;
+            color: #1F1F1F;
           }}
 
           .stButton > button, .stDownloadButton > button {{
             border-radius: 10px;
-            border: 1px solid #DCD8D0;
+            border: 1px solid #DADCE0;
             background: #FFFFFF;
-            color: #111111;
+            color: #1F1F1F;
             font-weight: 500;
-            padding: 0.55rem 1rem;
+            padding: 0.5rem 0.95rem;
           }}
           .stButton > button:hover, .stDownloadButton > button:hover {{
-            border-color: #1B4332;
-            color: #1B4332;
-            background: #F4F7F5;
+            border-color: #1A73E8;
+            color: #1A73E8;
+            background: #F8FAFF;
           }}
           .stButton > button[kind="primary"] {{
-            background: #1B4332;
-            color: #FAF9F6;
-            border: 1px solid #1B4332;
+            background: #1A73E8;
+            color: #FFFFFF;
+            border: 1px solid #1A73E8;
+            font-weight: 600;
           }}
-          .stButton > button[kind="primary"]:hover {{ background: #132A1E; color: #FFFFFF; }}
-          section[data-testid="stSidebar"] {{ border-right: 1px solid #E5E2DC; }}
+          .stButton > button[kind="primary"]:hover {{
+            background: #1557B0;
+            border-color: #1557B0;
+            color: #FFFFFF;
+          }}
+          section[data-testid="stSidebar"] {{ border-right: 1px solid #E8EAED; }}
 
           @media (max-width: 640px) {{
             .block-container {{ padding: 1.1rem 0.9rem 2rem; }}
-            .hero {{ padding: 18px 16px; }}
           }}
         </style>
         """,
@@ -523,7 +535,7 @@ def bars(title: str, labels: list[str], before: list[float], after: list[float] 
         y=labels,
         x=before,
         orientation="h",
-        marker_color=MUTED if after is not None else OBSIDIAN,
+        marker_color=MUTED_SLATE if after is not None else PRIMARY_BLUE,
         hovertemplate="%{y}: %{x:.1%}<extra>Current</extra>",
     )
     if after is not None:
@@ -532,19 +544,19 @@ def bars(title: str, labels: list[str], before: list[float], after: list[float] 
             y=labels,
             x=after,
             orientation="h",
-            marker_color=FOREST,
+            marker_color=POSITIVE_GREEN,
             hovertemplate="%{y}: %{x:.1%}<extra>Target</extra>",
         )
     fig.update_layout(
-        title=dict(text=title, x=0, font=dict(family="Newsreader, Georgia, serif", size=17, color="#111111")),
+        title=dict(text=title, x=0, font=dict(family="Inter, sans-serif", size=15, color="#1F1F1F")),
         barmode="group",
         bargap=0.25,
-        height=max(280, (34 if after is not None else 22) * len(labels) + 110),
+        height=max(270, (32 if after is not None else 22) * len(labels) + 100),
         paper_bgcolor="#FFFFFF",
         plot_bgcolor="#FFFFFF",
-        margin=dict(t=64, b=24, l=8, r=12),
-        font=dict(size=12, color="#4A4741"),
-        xaxis=dict(tickformat=".0%", gridcolor="#F0EDE6"),
+        margin=dict(t=56, b=20, l=8, r=12),
+        font=dict(family="Inter, sans-serif", size=12, color="#5F6368"),
+        xaxis=dict(tickformat=".0%", gridcolor="#F1F3F4"),
         yaxis=dict(autorange="reversed", automargin=True),
         legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1.0),
     )
@@ -1043,11 +1055,11 @@ def main() -> None:
 
     st.markdown(
         f"""
-        <div class="hero">
-          <div class="kicker">{t('hero_kicker')}</div>
-          <h1>{t('hero_title')}</h1>
-          <p>{t('hero_sub')}</p>
-          <div class="meta">{t('hero_meta')}</div>
+        <div class="top-header">
+          <div class="top-kicker">{t('hero_kicker')}</div>
+          <div class="top-title">{t('hero_title')}</div>
+          <p class="top-sub">{t('hero_sub')}</p>
+          <div class="top-meta">{t('hero_meta')}</div>
         </div>
         """,
         unsafe_allow_html=True,
