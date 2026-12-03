@@ -1,4 +1,4 @@
-"""Live Market Ticker, Visible Heat Gauges & Google/Robinhood Chart View."""
+"""Live Market Ticker, Visible Heat Gauges & Click-to-Open Chart Modal."""
 from __future__ import annotations
 
 import json
@@ -41,15 +41,16 @@ st.markdown(
         max-width: 1240px;
       }
 
-      .tile-box {
+      .tile-card {
         background: #FFFFFF;
         border: 1px solid #DADCE0;
-        border-bottom: none;
-        border-radius: 14px 14px 0 0;
-        padding: 14px 16px 6px 16px;
+        border-radius: 14px;
+        padding: 14px 16px 10px 16px;
+        margin-bottom: 14px;
+        box-shadow: 0 1px 2px rgba(60, 64, 67, 0.06);
       }
-      .tile-box-active {
-        border-color: #1A73E8;
+      .tile-card-active {
+        border: 1.5px solid #1A73E8;
         background: #F8FAFF;
       }
       .tile-head {
@@ -60,17 +61,17 @@ st.markdown(
       }
       .tile-sym {
         font-weight: 700;
-        font-size: 1.02rem;
+        font-size: 1.05rem;
         color: #1F1F1F;
       }
       .tile-price-row {
         display: flex;
-        align-items: baseline;
+        align-items: center;
         gap: 8px;
         margin-top: 4px;
       }
       .tile-price {
-        font-size: 1.3rem;
+        font-size: 1.32rem;
         font-weight: 600;
         color: #1F1F1F;
       }
@@ -107,36 +108,14 @@ st.markdown(
       .tile-note {
         font-size: 0.78rem;
         color: #5F6368;
-        margin-top: 4px;
+        margin-top: 5px;
         line-height: 1.35;
-        min-height: 2.6em;
       }
-
-      /* Gauge wrapper inside card */
-      div[data-testid="stVerticalBlock"] > div:has(> div.gauge-slot) + div {
-        background: #FFFFFF;
-        border-left: 1px solid #DADCE0;
-        border-right: 1px solid #DADCE0;
-        padding: 0 8px;
-        margin-top: -16px;
-        margin-bottom: -16px;
-      }
-
-      /* Attached bottom action bar on each card */
-      div[data-testid="stVerticalBlock"] > div:has(> div.btn-slot) + div button {
-        border-radius: 0 0 14px 14px !important;
-        border: 1px solid #DADCE0 !important;
-        border-top: 1px solid #F1F3F4 !important;
-        background: #F8F9FA !important;
-        color: #1A73E8 !important;
-        font-weight: 600 !important;
-        font-size: 0.82rem !important;
-        padding: 7px 12px !important;
-        margin-bottom: 10px !important;
-      }
-      div[data-testid="stVerticalBlock"] > div:has(> div.btn-slot) + div button:hover {
-        background: #E8F0FE !important;
-        border-color: #1A73E8 !important;
+      .tile-tap-hint {
+        font-size: 0.72rem;
+        color: #1A73E8;
+        font-weight: 500;
+        margin-top: 4px;
       }
 
       .quote-header {
@@ -228,7 +207,7 @@ PULSE_TEXT = {
         "today": "today",
         "as_of": "Updated",
         "active": "active tickers",
-        "open_chart": "Open chart & checklist",
+        "click_gauge": "Click heat gauge to open chart & more info",
         "load_err": "Unable to fetch market quotes right now. Please try again shortly.",
         "sma50": "50-day avg",
         "sma200": "200-day avg",
@@ -255,7 +234,7 @@ PULSE_TEXT = {
         "today": "heute",
         "as_of": "Stand",
         "active": "Titel aktiv",
-        "open_chart": "Chart & Check öffnen",
+        "click_gauge": "Auf Heat Gauge klicken für Chart & Details",
         "load_err": "Aktuell konnten keine Kursdaten geladen werden. Bitte gleich noch einmal versuchen.",
         "sma50": "50-Tage-Schnitt",
         "sma200": "200-Tage-Schnitt",
@@ -282,7 +261,7 @@ PULSE_TEXT = {
         "today": "aujourd'hui",
         "as_of": "Mise à jour",
         "active": "titres actifs",
-        "open_chart": "Ouvrir graphique & check",
+        "click_gauge": "Cliquer sur la jauge pour graphique & détails",
         "load_err": "Impossible de charger les cours pour le moment. Veuillez réessayer.",
         "sma50": "Moyenne 50 j.",
         "sma200": "Moyenne 200 j.",
@@ -309,7 +288,7 @@ PULSE_TEXT = {
         "today": "hoje",
         "as_of": "Atualizado",
         "active": "ativos monitorados",
-        "open_chart": "Abrir gráfico & checklist",
+        "click_gauge": "Clique no medidor para gráfico & mais info",
         "load_err": "Não foi possível carregar as cotações agora. Tente novamente em instantes.",
         "sma50": "Média 50 dias",
         "sma200": "Média 200 dias",
@@ -341,7 +320,6 @@ def _pt(key: str) -> str:
 
 
 def _default_universe_tickers() -> list[str]:
-    """Combines all tickers from the active portfolio JSON with the extended watchlist."""
     from_pf: list[str] = []
     try:
         raw = st.session_state.get("custom_universe") or DEFAULT_PORTFOLIO.read_text()
@@ -517,13 +495,12 @@ def build_checklist(ticker: str, info: dict, fund: dict, curr: str) -> tuple[lis
 
 
 def mini_heat_gauge(score: int) -> go.Figure:
-    """Compact semicircular Heat Gauge rendered directly inside every watchlist card."""
     bar_color = "#137333" if score < 35 else ("#E37400" if score < 70 else "#D93025")
     fig = go.Figure(
         go.Indicator(
             mode="gauge+number",
             value=score,
-            number={"suffix": "/100", "font": {"size": 15, "color": "#1F1F1F", "family": "Inter, sans-serif"}},
+            number={"suffix": "/100", "font": {"size": 16, "color": "#1F1F1F", "family": "Inter, sans-serif"}},
             gauge={
                 "axis": {"range": [0, 100], "tickvals": [0, 50, 100], "tickfont": {"size": 9, "color": "#5F6368"}},
                 "bar": {"color": bar_color, "thickness": 0.30},
@@ -538,9 +515,9 @@ def mini_heat_gauge(score: int) -> go.Figure:
         )
     )
     fig.update_layout(
-        height=105,
-        paper_bgcolor="rgba(0,0,0,0)",
-        margin=dict(t=8, b=2, l=16, r=16),
+        height=112,
+        paper_bgcolor="#FFFFFF",
+        margin=dict(t=8, b=4, l=16, r=16),
         font=dict(family="Inter, sans-serif"),
     )
     return fig
@@ -582,7 +559,6 @@ def sentiment_gauge(score: int) -> go.Figure:
 
 
 def google_style_chart(ticker: str, info: dict, horizon: str) -> go.Figure:
-    """Google Finance / Robinhood style line chart with tight y-axis and valid tonexty fill."""
     days = RANGE_DAYS.get(horizon, 66)
     s = info["series"].tail(days) if days is not None else info["series"]
     start_val = float(s.iloc[0])
@@ -598,7 +574,6 @@ def google_style_chart(ticker: str, info: dict, horizon: str) -> go.Figure:
     floor_y = lo_min - pad
 
     fig = go.Figure()
-    # Invisible baseline trace so fill="tonexty" shades cleanly down to the bottom of the y-window
     fig.add_trace(
         go.Scatter(
             x=s.index,
@@ -770,7 +745,7 @@ def main() -> None:
             st.rerun()
 
     st.title(t("nav_pulse"))
-    st.caption(t("pulse_sub"))
+    st.caption(f"{t('pulse_sub')} {_pt('click_gauge')}")
 
     if "watchlist" not in st.session_state:
         st.session_state["watchlist"] = _default_universe_tickers()
@@ -808,9 +783,10 @@ def main() -> None:
     if st.session_state.get("pulse_pick") not in results:
         st.session_state["pulse_pick"] = next(iter(results))
 
-    modal_sym = st.session_state.pop("_open_modal_ticker", None)
-    if modal_sym and modal_sym in results:
-        open_asset_modal(modal_sym, results[modal_sym])
+    # Check if a user clicked a card's heat gauge to open the full chart & details modal
+    clicked_sym = st.session_state.pop("_clicked_gauge_sym", None)
+    if clicked_sym and clicked_sym in results:
+        open_asset_modal(clicked_sym, results[clicked_sym])
 
     run_interval = 60 if auto_refresh else None
 
@@ -831,11 +807,12 @@ def main() -> None:
             curr, _ = _ccy_for(sym)
             chg_cls = "pill-up" if info["day_chg"] >= 0 else "pill-dn"
             arrow = "▲" if info["day_chg"] >= 0 else "▼"
-            active_cls = " tile-box-active" if sym == active_sym else ""
+            active_cls = " tile-card-active" if sym == active_sym else ""
+            g_key = f"gauge_{sym}"
             with cols[idx % 3]:
                 st.markdown(
                     f"""
-                    <div class="tile-box{active_cls}">
+                    <div class="tile-card{active_cls}">
                       <div class="tile-head">
                         <span class="tile-sym">{sym}</span>
                         <span class="{info['badge_cls']}">{info['signal']}</span>
@@ -845,21 +822,22 @@ def main() -> None:
                         <span class="{chg_cls}">{arrow} {info['day_chg']:+.2%}</span>
                       </div>
                       <div class="tile-note">{info['reason']}</div>
+                      <div class="tile-tap-hint">↗ {_pt('click_gauge')}</div>
                     </div>
                     """,
                     unsafe_allow_html=True,
                 )
-                st.markdown('<div class="gauge-slot"></div>', unsafe_allow_html=True)
-                st.plotly_chart(
+                ev = st.plotly_chart(
                     mini_heat_gauge(info["heat_score"]),
                     width="stretch",
                     config={"displayModeBar": False},
-                    key=f"mini_gauge_{sym}",
+                    key=g_key,
+                    on_select="rerun",
+                    selection_mode=("points",),
                 )
-                st.markdown('<div class="btn-slot"></div>', unsafe_allow_html=True)
-                if st.button(f"📈 {sym} · {_pt('open_chart')}", key=f"tile_{sym}", width="stretch"):
+                if ev and ev.selection and ev.selection.points:
                     st.session_state["pulse_pick"] = sym
-                    st.session_state["_open_modal_ticker"] = sym
+                    st.session_state["_clicked_gauge_sym"] = sym
                     st.rerun()
 
     render_live_board()
