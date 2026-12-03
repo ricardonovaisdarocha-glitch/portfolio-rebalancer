@@ -8,7 +8,7 @@ Financial logic summary
   are extremely noisy; shrinking them stops the optimiser chasing past winners.
 * **Covariance**: Ledoit-Wolf shrinkage on daily returns, annualised (x252). Shrinkage
   keeps the matrix well conditioned for 20+ assets and ~500 observations.
-* The benchmark is included in the *same* Ledoit-Wolf fit so that ex-ante tracking
+* The benchmark is included in the *same* aLedoit-Wolf fit so that ex-ante tracking
   error can be computed from one consistent covariance matrix. If the benchmark is itself a
   holding its own column is used (no duplicate), otherwise it is added under a reserved
   label. Every MarketData field is checked to be aligned to ``tickers``.
@@ -194,6 +194,7 @@ def synthetic_prices(portfolio: Portfolio, seed: int = 7, n_days: int = 504) -> 
     rets = pd.DataFrame(cols, index=idx)
     prices = np.exp(rets.cumsum())
     # Scale so the last price equals the reference price (keeps share counts meaningful).
-    last_ref = {t: float(pos.loc[t, "ref_price"]) for t in tickers}
+    # portfolios without a ref_price column (e.g. the default JSON) get a neutral 100 so offline demo mode still works
+    last_ref = {t: float(pos.loc[t, "ref_price"]) if "ref_price" in pos.columns else 100.0 for t in tickers}
     last_ref[portfolio.benchmark] = 100.0
     return prices / prices.iloc[-1] * pd.Series(last_ref)
