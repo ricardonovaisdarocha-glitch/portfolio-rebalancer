@@ -1,4 +1,4 @@
-"""Prognosis & Return Probabilities (Monte Carlo Fan, Sample Paths & Drawdown Risk)."""
+"""Prognosis & Return Probabilities (Monte Carlo Paths, Percentile Fan & Terminal Distribution)."""
 from __future__ import annotations
 
 import json
@@ -22,7 +22,7 @@ st.set_page_config(
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_PORTFOLIO = ROOT_DIR / "data" / "default_portfolio.json"
-PRIMARY, PRIMARY_HOVER, POSITIVE_GREEN, RISK_RED = "#1B4332", "#2D6A4F", "#40916C", "#B23A3A"
+PRIMARY, PRIMARY_HOVER, POSITIVE_GREEN, ACCENT_BLUE = "#1B4332", "#2D6A4F", "#40916C", "#2B6CB0"
 INK, INK_MUTED, LINE = "#111111", "#5E5E5A", "#E3DFD6"
 
 FX_FROM_USD = {"USD": 1.0, "CHF": 0.88, "EUR": 0.92}
@@ -38,94 +38,98 @@ PROG_TEXT = {
     "EN": {
         "years": "yrs",
         "put_in": "Total put in",
-        "fan_title": "Monte Carlo Wealth Fan + Sample Paths (10th–90th & 25th–75th Bands)",
-        "dd_title": "Max Drawdown Across Simulated Paths (Peak-to-Trough)",
-        "median_lbl": "Median (50th pct)",
-        "band_50": "25th–75th pct",
-        "band_80": "10th–90th pct",
+        "fan_title": "Stochastic Wealth Paths & Percentile Fan",
+        "dist_title": "Terminal Wealth Distribution (End of Horizon)",
+        "median_lbl": "Median (P50)",
+        "band_50": "P25–P75 IQR",
+        "band_80": "P10–P90 range",
         "sample_lbl": "Sample paths",
-        "contrib_lbl": "Total contributions",
-        "goal_lbl": "Return goal target",
-        "regime_lbl": "Market regime",
+        "contrib_lbl": "Contributions",
+        "goal_lbl": "Goal curve",
+        "regime_lbl": "Regime",
         "reg_base": "Model baseline",
-        "reg_conservative": "Conservative (-2% ret)",
+        "reg_conservative": "Conservative (-2%)",
         "reg_choppy": "Choppy (+25% vol)",
+        "paths_lbl": "Paths",
         "med_dd": "Median max drawdown",
-        "tail_dd": "90th pct worst drop",
-        "dd_x": "Max peak-to-trough drop",
-        "dd_y": "Simulated paths",
-        "assump_note": "Monte Carlo (2,500 paths, monthly GBM) using {ret:+.1%}/yr return & {vol:.1%}/yr volatility ({src}).",
+        "tail_dd": "P90 worst drawdown",
+        "dist_x": "Ending portfolio value",
+        "dist_y": "Simulated paths",
+        "assump_note": "GBM simulation ({n_paths:,} paths, monthly steps) · Drift μ = {ret:+.1%}/yr, Vol σ = {vol:.1%}/yr ({src}).",
         "sim_err": "Unable to load portfolio market statistics right now.",
-        "post_toggle": "Simulate Post-Trade Rebalanced Mix (from Portfolio plan)",
+        "post_toggle": "Use Post-Trade Rebalanced Mix (from Portfolio plan)",
     },
     "DE": {
         "years": "J.",
         "put_in": "Einzahlungen gesamt",
-        "fan_title": "Monte-Carlo-Vermögensfächer + Beispielpfade (10.–90. & 25.–75. Perzentil)",
-        "dd_title": "Maximaler Drawdown über simulierte Pfade (Hoch zu Tief)",
-        "median_lbl": "Median (50. Perzentil)",
-        "band_50": "25.–75. Perzentil",
-        "band_80": "10.–90. Perzentil",
+        "fan_title": "Stochastische Pfade & Perzentil-Fächer",
+        "dist_title": "Endvermögens-Verteilung am Horizontende",
+        "median_lbl": "Median (P50)",
+        "band_50": "P25–P75 Bereich",
+        "band_80": "P10–P90 Spanne",
         "sample_lbl": "Beispielpfade",
-        "contrib_lbl": "Eingezahltes Kapital",
-        "goal_lbl": "Renditeziel-Pfad",
+        "contrib_lbl": "Einzahlungen",
+        "goal_lbl": "Zielkurve",
         "regime_lbl": "Markt-Regime",
         "reg_base": "Modell-Basis",
-        "reg_conservative": "Konservativ (-2 % Rendite)",
+        "reg_conservative": "Konservativ (-2 %)",
         "reg_choppy": "Unruhig (+25 % Vola)",
+        "paths_lbl": "Pfade",
         "med_dd": "Median Max-Drawdown",
-        "tail_dd": "90. Perzentil Max-Drop",
-        "dd_x": "Max. Rückgang (Peak-to-Trough)",
-        "dd_y": "Simulierte Pfade",
-        "assump_note": "Monte Carlo (2'500 Pfade, monatliche GBM) mit {ret:+.1%}/J. Rendite & {vol:.1%}/J. Schwankung ({src}).",
+        "tail_dd": "P90 Max-Drawdown",
+        "dist_x": "Endkapital",
+        "dist_y": "Simulierte Pfade",
+        "assump_note": "GBM-Simulation ({n_paths:,} Pfade, monatlich) · Drift μ = {ret:+.1%}/J., Vola σ = {vol:.1%}/J. ({src}).",
         "sim_err": "Portfoliodaten konnten gerade nicht geladen werden.",
-        "post_toggle": "Rebalancierten Mix nach Plan simulieren (aus Portfolio)",
+        "post_toggle": "Rebalancierten Mix nach Plan nutzen (aus Portfolio)",
     },
     "FR": {
         "years": "ans",
         "put_in": "Apports totaux",
-        "fan_title": "Éventail Monte Carlo + Trajectoires Types (10e–90e & 25e–75e Percentiles)",
-        "dd_title": "Drawdown Max sur les Trajectoires Simulées (Pic au Creux)",
-        "median_lbl": "Médiane (50e pct)",
-        "band_50": "25e–75e pct",
-        "band_80": "10e–90e pct",
+        "fan_title": "Trajectoires Stochastiques & Éventail de Percentiles",
+        "dist_title": "Distribution du Capital Final",
+        "median_lbl": "Médiane (P50)",
+        "band_50": "Intervalle P25–P75",
+        "band_80": "Fourchette P10–P90",
         "sample_lbl": "Trajectoires types",
-        "contrib_lbl": "Apports cumulés",
-        "goal_lbl": "Objectif de rendement",
-        "regime_lbl": "Régime de marché",
+        "contrib_lbl": "Apports",
+        "goal_lbl": "Courbe objectif",
+        "regime_lbl": "Régime",
         "reg_base": "Base du modèle",
-        "reg_conservative": "Conservateur (-2 % rend.)",
+        "reg_conservative": "Conservateur (-2 %)",
         "reg_choppy": "Agité (+25 % vol.)",
+        "paths_lbl": "Trajectoires",
         "med_dd": "Drawdown max médian",
-        "tail_dd": "Pire baisse (90e pct)",
-        "dd_x": "Baisse max (pic au creux)",
-        "dd_y": "Trajectoires simulées",
-        "assump_note": "Monte Carlo (2 500 trajectoires, GBM mensuel) : {ret:+.1%}/an et {vol:.1%}/an de volatilité ({src}).",
+        "tail_dd": "Pire baisse (P90)",
+        "dist_x": "Valeur finale",
+        "dist_y": "Trajectoires simulées",
+        "assump_note": "Simulation GBM ({n_paths:,} trajectoires, pas mensuels) · Dérive μ = {ret:+.1%}/an, Vol σ = {vol:.1%}/an ({src}).",
         "sim_err": "Impossible de charger les statistiques du portefeuille.",
-        "post_toggle": "Simuler le mix rééquilibré après plan (depuis Portefeuille)",
+        "post_toggle": "Utiliser le mix rééquilibré après plan (depuis Portefeuille)",
     },
     "PT": {
         "years": "anos",
         "put_in": "Total investido",
-        "fan_title": "Leque Monte Carlo + Trajetórias Simuladas (10º–90º e 25º–75º Percentis)",
-        "dd_title": "Drawdown Máximo nas Trajetórias Simuladas (Pico ao Vale)",
-        "median_lbl": "Mediana (50º pct)",
-        "band_50": "25º–75º pct",
-        "band_80": "10º–90º pct",
+        "fan_title": "Trajetórias Estocásticas & Leque de Percentis",
+        "dist_title": "Distribuição do Patrimônio Final",
+        "median_lbl": "Mediana (P50)",
+        "band_50": "Faixa P25–P75",
+        "band_80": "Intervalo P10–P90",
         "sample_lbl": "Trajetórias exemplo",
-        "contrib_lbl": "Aportes acumulados",
-        "goal_lbl": "Meta de retorno",
-        "regime_lbl": "Regime de mercado",
+        "contrib_lbl": "Aportes",
+        "goal_lbl": "Curva da meta",
+        "regime_lbl": "Regime",
         "reg_base": "Base do modelo",
-        "reg_conservative": "Conservador (-2% ret.)",
+        "reg_conservative": "Conservador (-2%)",
         "reg_choppy": "Volátil (+25% vol.)",
+        "paths_lbl": "Simulações",
         "med_dd": "Drawdown máx. mediano",
-        "tail_dd": "Pior queda (90º pct)",
-        "dd_x": "Queda máx. (pico ao vale)",
-        "dd_y": "Trajetórias simuladas",
-        "assump_note": "Monte Carlo (2.500 simulações, GBM mensal) com {ret:+.1%}/ano de retorno e {vol:.1%}/ano de vol. ({src}).",
+        "tail_dd": "Pior queda (P90)",
+        "dist_x": "Patrimônio final",
+        "dist_y": "Simulações",
+        "assump_note": "Simulação GBM ({n_paths:,} caminhos, passos mensais) · Drift μ = {ret:+.1%}/ano, Vol σ = {vol:.1%}/ano ({src}).",
         "sim_err": "Não foi possível carregar as estatísticas do portfólio agora.",
-        "post_toggle": "Simular mix pós-rebalanceamento (do plano do Portfólio)",
+        "post_toggle": "Usar mix pós-rebalanceamento (do plano do Portfólio)",
     },
 }
 
@@ -147,6 +151,14 @@ CSS = f"""
   .top-sub {{
     margin: 2px 0 0 0; max-width: 820px; line-height: 1.5; color: {INK_MUTED}; font-size: 0.92rem;
     padding-bottom: 12px; border-bottom: 1px solid {LINE};
+  }}
+
+  /* Keep assumption labels compact so inputs, sliders, and selects align evenly */
+  div[data-testid="stVerticalBlockBorderWrapper"] div[data-testid="stWidgetLabel"] p {{
+    font-size: 0.84rem;
+    font-weight: 500;
+    line-height: 1.25;
+    margin-bottom: 2px;
   }}
 
   div[data-testid="stMetric"] {{
@@ -181,7 +193,7 @@ def simulate_paths(
     years: int,
     ann_ret: float,
     ann_vol: float,
-    n_sims: int = 2500,
+    n_sims: int = 1000,
     seed: int = 42,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Monthly GBM with recurring contributions; returns (paths, contrib_curve, max_drawdowns)."""
@@ -199,7 +211,7 @@ def simulate_paths(
 
     running_peak = np.maximum.accumulate(paths, axis=1)
     drawdowns = (paths - running_peak) / np.maximum(running_peak, 1e-9)
-    max_dd = np.min(drawdowns, axis=1)  # negative numbers, e.g. -0.24
+    max_dd = np.min(drawdowns, axis=1)
 
     contrib = start_bal + monthly_add * np.arange(months + 1, dtype=float)
     return paths, contrib, max_dd
@@ -217,7 +229,6 @@ def build_fan_chart(
     prefix = CURRENCY_PREFIX.get(ccy, "$")
 
     fig = go.Figure()
-    # 10th–90th band
     fig.add_trace(go.Scatter(x=x_yrs, y=p90, mode="lines", line=dict(width=0), showlegend=False, hoverinfo="skip"))
     fig.add_trace(
         go.Scatter(
@@ -231,7 +242,6 @@ def build_fan_chart(
             hoverinfo="skip",
         )
     )
-    # 25th–75th band
     fig.add_trace(go.Scatter(x=x_yrs, y=p75, mode="lines", line=dict(width=0), showlegend=False, hoverinfo="skip"))
     fig.add_trace(
         go.Scatter(
@@ -245,22 +255,22 @@ def build_fan_chart(
             hoverinfo="skip",
         )
     )
-    # Sample simulated trajectories for visual texture
-    sample_count = min(35, paths.shape[0])
+
+    sample_count = min(40, paths.shape[0])
     for idx in range(sample_count):
         fig.add_trace(
             go.Scatter(
                 x=x_yrs,
                 y=paths[idx],
                 mode="lines",
-                line=dict(color="rgba(27, 67, 50, 0.11)", width=1.0),
+                line=dict(color="rgba(43, 108, 176, 0.16)", width=1.1),
                 name=_prt("sample_lbl") if idx == 0 else None,
                 legendgroup="samples",
                 showlegend=(idx == 0),
                 hoverinfo="skip",
             )
         )
-    # Goal curve & contributions
+
     fig.add_trace(
         go.Scatter(
             x=x_yrs,
@@ -281,7 +291,6 @@ def build_fan_chart(
             hovertemplate=f"{prefix}%{{y:,.0f}}<extra>{_prt('contrib_lbl')}</extra>",
         )
     )
-    # Median line on top
     fig.add_trace(
         go.Scatter(
             x=x_yrs,
@@ -307,25 +316,34 @@ def build_fan_chart(
     return fig
 
 
-def build_drawdown_chart(max_dd: np.ndarray) -> go.Figure:
+def build_terminal_dist_chart(end_vals: np.ndarray, goal_target: float, ccy: str) -> go.Figure:
+    prefix = CURRENCY_PREFIX.get(ccy, "$")
     fig = go.Figure(
         go.Histogram(
-            x=max_dd * 100.0,
-            nbinsx=28,
-            marker_color=RISK_RED,
-            opacity=0.78,
-            hovertemplate="%{x:.1f}% max drop<br>%{y} paths<extra></extra>",
+            x=end_vals,
+            nbinsx=32,
+            marker_color=PRIMARY,
+            opacity=0.82,
+            hovertemplate=f"{prefix}%{{x:,.0f}}<br>%{{y}} paths<extra></extra>",
         )
     )
+    fig.add_vline(
+        x=goal_target,
+        line_width=2,
+        line_dash="dash",
+        line_color=POSITIVE_GREEN,
+        annotation_text=_prt("goal_lbl"),
+        annotation_position="top right",
+    )
     fig.update_layout(
-        title=dict(text=_prt("dd_title"), x=0, font=dict(size=15, color=INK)),
-        height=300,
+        title=dict(text=_prt("dist_title"), x=0, font=dict(size=15, color=INK)),
+        height=310,
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="rgba(0,0,0,0)",
         margin=dict(t=52, b=28, l=8, r=12),
         font=dict(size=12, color=INK_MUTED),
-        xaxis=dict(title=_prt("dd_x"), ticksuffix="%", gridcolor="rgba(0,0,0,0.06)"),
-        yaxis=dict(title=_prt("dd_y"), gridcolor="rgba(0,0,0,0.07)"),
+        xaxis=dict(title=_prt("dist_x"), tickprefix=prefix, gridcolor="rgba(0,0,0,0.06)"),
+        yaxis=dict(title=_prt("dist_y"), gridcolor="rgba(0,0,0,0.07)"),
     )
     return fig
 
@@ -374,7 +392,7 @@ def main() -> None:
 
     with st.container(border=True):
         st.subheader(t("prog_assump"))
-        c1, c2, c3, c4, c5 = st.columns([1.1, 1.1, 1.0, 1.0, 1.2])
+        c1, c2, c3, c4, c5, c6 = st.columns([1.15, 1.15, 1.05, 1.05, 1.15, 0.95], vertical_alignment="bottom")
         start_bal = c1.number_input(
             f"{t('start_bal')} ({ccy})",
             min_value=0.0,
@@ -397,12 +415,13 @@ def main() -> None:
             format_func=lambda k: _prt(f"reg_{k}"),
             key="prog_regime",
         )
+        n_paths = c6.selectbox(_prt("paths_lbl"), [250, 1000, 2500], index=1, key="prog_n_paths")
 
     reg = REGIMES[regime_key]
     ann_ret = raw_ret + reg["ret_adj"]
     ann_vol = max(raw_vol * reg["vol_mult"], 0.01)
 
-    paths, contrib, max_dd = simulate_paths(start_bal, monthly_add, years, ann_ret, ann_vol)
+    paths, contrib, max_dd = simulate_paths(start_bal, monthly_add, years, ann_ret, ann_vol, n_sims=int(n_paths))
     end_vals = paths[:, -1]
     total_put_in = float(contrib[-1])
     p10_end, p50_end, p90_end = np.percentile(end_vals, [10, 50, 90])
@@ -433,18 +452,22 @@ def main() -> None:
     st.markdown("")
     st.plotly_chart(build_fan_chart(paths, contrib, goal_curve, ccy), width="stretch", config={"displayModeBar": False, "responsive": True})
 
-    dd_med, dd_90 = np.percentile(max_dd, [50, 10])  # 10th percentile of negative drawdowns = deeper drop
+    dd_med, dd_90 = np.percentile(max_dd, [50, 10])
     st.markdown("")
-    left_dd, right_dd = st.columns([1.8, 1.0], gap="large")
-    with left_dd:
-        st.plotly_chart(build_drawdown_chart(max_dd), width="stretch", config={"displayModeBar": False, "responsive": True})
-    with right_dd:
+    left_dist, right_stats = st.columns([1.8, 1.0], gap="large")
+    with left_dist:
+        st.plotly_chart(
+            build_terminal_dist_chart(end_vals, goal_target, ccy),
+            width="stretch",
+            config={"displayModeBar": False, "responsive": True},
+        )
+    with right_stats:
         st.markdown("")
         st.metric(_prt("med_dd"), f"{dd_med:.1%}", delta_color="off")
         st.markdown("")
         st.metric(_prt("tail_dd"), f"{dd_90:.1%}", delta_color="off")
 
-    st.caption(_prt("assump_note").format(ret=ann_ret, vol=ann_vol, src=md.source))
+    st.caption(_prt("assump_note").format(n_paths=int(n_paths), ret=ann_ret, vol=ann_vol, src=md.source))
     st.caption(f"**Note:** {t('disclaimer_short')}")
 
 
